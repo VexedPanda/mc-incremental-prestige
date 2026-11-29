@@ -77,6 +77,16 @@ its own conversion costing its share of the inputs. The shares are found before 
    each recipe whose inputs have values gives its outputs with no value a fixed value in the seed, splitting what its
    outputs valued elsewhere leave of its cost as step 3 splits it, round after round as more inputs get values. The
    seeded outputs are then the recipe's own, like a first output it values.
+   **Small and tiny dusts don't price their dust (#63).** ProjectE values a conversion's output in whole EMC, rounded
+   down from 1 up, inside its solver: a tiny dust is a ninth of its dust rounded down, so 9 crafted back are worth up to
+   8 less, and the solver, taking the cheapest route, walked that loop until each dust was a multiple of 36 below its
+   real route (sodium hydroxide 165 to 144, Prussian blue 61,168 to 61,164), or about 8 under 36 (soda ash 34 to 8).
+   So the mapper (`ReversePacking`, run first at the highest priority) wraps ProjectE's other EMC mappers and leaves
+   out every conversion crafting 4 `small_<m>_dust` or 9 `tiny_<m>_dust` into `<m>_dust`, and its own GT packer
+   recipes doing the same. Small and tiny dusts are then a quarter and a ninth of their dust, rounded down; crafting
+   them back gains under 9 EMC per dust, accepted as rounding. Where that crafting is the only way to make the dust
+   (U-235, whose tiny dusts enrichment makes), the seed finds the dust unvalued while its small or tiny dust has a value,
+   and the conversions are put back.
    **Packing doesn't price an output (#63).** Packing and unpacking only change a material's form or quantity: a dust
    into 4 small or 9 tiny dusts and back, an ingot into nuggets or a block and back, any 9-to-1 or 4-to-1 craft with its
    reverse, GT's packer and unpacker, compressor and extractor doing the same (`Packing`: one item into one other item,

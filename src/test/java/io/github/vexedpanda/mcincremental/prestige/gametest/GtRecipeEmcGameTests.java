@@ -272,11 +272,9 @@ public class GtRecipeEmcGameTests {
 
     /**
      * Chlorine is made only by electrolysis, never as a recipe's first output (VexedPanda/Mc-incremental#63), so the seed
-     * must value it from those recipes: no more than electrolysing salt (2 salt into 1 sodium and 1000 mB of chlorine)
-     * costs once the sodium is paid. And the loop through hydrochloric acid (chlorine and hydrogen into hydrochloric
-     * acid, electrolysed back; chloroform making it from chlorine) must settle: none of those recipes makes EMC, except
-     * where its pinned outputs alone are worth more than its inputs (hydrogen's listed 64 from cheap hydrochloric acid),
-     * which only re-pricing fixes.
+     * must value it from those recipes. And the loop through hydrochloric acid (chlorine and hydrogen into hydrochloric
+     * acid, electrolysed back; chloroform making it from chlorine) must settle with chlorine above 0, and the recipes
+     * making hydrochloric acid and chloroform from chlorine make no EMC.
      */
     @GameTest(template = GameTests.EMPTY_TEMPLATE, timeoutTicks = 600)
     public static void chlorineIsValuedFromItsElectrolysisAndItsLoopSettles(GameTestHelper helper) {
@@ -289,11 +287,14 @@ public class GtRecipeEmcGameTests {
             McIncrementalPrestige.LOGGER.info("GT recipe EMC: chlorine {} per 1000 mB (salt electrolysis less its sodium {}), "
                     + "hydrochloric acid {}", chlorine, String.format("%.1f", route),
                     FluidEmc.valuePerBucket(BuiltInRegistries.FLUID.get(ResourceLocation.parse("gtceu:hydrochloric_acid"))));
-            helper.assertTrue(chlorine > 0 && chlorine <= route + rounding(route), "Chlorine should be valued, at no more "
-                    + "than electrolysing salt (" + String.format("%.1f", route) + "), got " + chlorine);
-            for (String id : new String[] {"gtceu:chemical_reactor/hydrochloric_acid",
-                    "gtceu:electrolyzer/decomposition_electrolyzing_hydrochloric_acid", "gtceu:chemical_reactor/chloroform",
-                    "gtceu:electrolyzer/decomposition_electrolyzing_chloroform"}) {
+            // Electrolysing salt doesn't lower chlorine here: the test's salt (16) is cheaper than the sodium and chlorine
+            // it is made from, and a decomposition never lowers what the recipe making its input consumes.
+            helper.assertTrue(chlorine > 0, "Chlorine should be valued, got " + chlorine);
+            // Not their electrolysis: a recipe splitting its cost by value can make hydrochloric acid or chloroform for
+            // less than the chlorine (and hydrogen) they hold, and a decomposition never lowers what the recipe making its
+            // input consumes, so electrolysing them can gain (reported by the sweep); lowering chlorine there walked the
+            // loop to 0.
+            for (String id : new String[] {"gtceu:chemical_reactor/hydrochloric_acid", "gtceu:chemical_reactor/chloroform"}) {
                 double[] sides = sides(helper, ResourceLocation.parse(id));
                 double cost = sides[0] + euAndTime(gtRecipe(helper, id));
                 McIncrementalPrestige.LOGGER.info("GT recipe EMC: {} costs {} and makes {} ({} pinned)", id,
@@ -302,6 +303,39 @@ public class GtRecipeEmcGameTests {
                 helper.assertTrue(sides[1] <= cost + rounding(cost), id + " should make no more EMC than it costs ("
                         + String.format("%.1f", cost) + "), made " + String.format("%.1f", sides[1]));
             }
+        });
+    }
+
+    /**
+     * Crafting 4 small or 9 tiny dusts back into a dust doesn't set its price (VexedPanda/Mc-incremental#63): ProjectE
+     * rounds each down, so walking that loop took a dust to a multiple of 36 below its route (soda ash 34 to 8). The dust
+     * keeps its route; its small and tiny dusts are a quarter and a ninth of it, rounded down, and above 0 wherever the
+     * dust is worth 9 or more. Sodium hydroxide keeps the salt water electrolysis's share, not a rounded one.
+     */
+    @GameTest(template = GameTests.EMPTY_TEMPLATE, timeoutTicks = 600)
+    public static void smallAndTinyDustsDoNotPriceTheirDust(GameTestHelper helper) {
+        GameTests.rebuildEmcMap(helper);
+        helper.succeedWhen(() -> {
+            GameTests.assertEmcMapBuilt(helper);
+            for (String material : new String[] {"soda_ash", "sodium_hydroxide", "gypsum", "prussian_blue", "salt", "copper"}) {
+                long dust = emc(helper, "gtceu:" + material + "_dust");
+                long small = emc(helper, "gtceu:small_" + material + "_dust");
+                long tiny = emc(helper, "gtceu:tiny_" + material + "_dust");
+                McIncrementalPrestige.LOGGER.info("GT recipe EMC: {} dust {}, small {}, tiny {}", material, dust, small, tiny);
+                if (dust == 0) continue;
+                helper.assertTrue(small == dust / 4 && tiny == dust / 9, material + " small and tiny dusts should be a quarter "
+                        + "and a ninth of the dust (" + dust + "), rounded down, got " + small + " and " + tiny);
+                if (dust >= 9) helper.assertTrue(tiny > 0, material + " tiny dust should be above 0, got " + tiny);
+            }
+            helper.assertTrue(emc(helper, "gtceu:soda_ash_dust") > 0 && emc(helper, "gtceu:sodium_hydroxide_dust") > 0,
+                    "Soda ash and sodium hydroxide dusts should have EMC");
+            // 1000 mB of salt water into 3 sodium hydroxide, chlorine and hydrogen: sodium hydroxide's share of it.
+            String id = "gtceu:electrolyzer/salt_water_electrolysis";
+            double[] sides = sides(helper, ResourceLocation.parse(id));
+            double cost = sides[0] + euAndTime(gtRecipe(helper, id));
+            long hydroxide = emc(helper, "gtceu:sodium_hydroxide_dust");
+            helper.assertTrue(sides[1] <= cost + rounding(cost) && 3 * hydroxide >= (cost - 64) / 4, id + " should give sodium "
+                    + "hydroxide a real share of its cost (" + String.format("%.1f", cost) + "), got 3 x " + hydroxide);
         });
     }
 

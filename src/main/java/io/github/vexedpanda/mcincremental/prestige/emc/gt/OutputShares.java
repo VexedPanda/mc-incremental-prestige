@@ -96,7 +96,16 @@ final class OutputShares {
      * run for its outputs, and their conversions (only while seeding).
      */
     private final double[][] seeded;
+    /** The seeded values as fractions of the recipe's cost in the seed, so the conversion kept for them follows the inputs. */
+    private final double[][] seededShare;
     private RecordingCollector provisional;
+    /**
+     * Reverse packing conversions ({@link ReversePacking}) put back because they are the only way to make their dust:
+     * U-235 dust is made only from its tiny dusts, which enrichment makes. Added to the real mapping as well.
+     */
+    final RecordingCollector restored = new RecordingCollector();
+    /** The reverse packing conversions ProjectE's other mappers made ({@link ReversePacking}). */
+    private RecordingCollector reverse;
     /** Rounds of {@link #seedUnvalued}: each values the outputs of recipes whose inputs the round before valued. */
     static final int SEED_ROUNDS = 32;
 
@@ -111,6 +120,7 @@ final class OutputShares {
         values = new double[n][];
         planned = new boolean[n];
         seeded = new double[n][];
+        seededShare = new double[n][];
     }
 
     /** The recipes whose cost is split across their outputs: by share ({@code fixed} false) or with fixed values. */
@@ -134,7 +144,15 @@ final class OutputShares {
             RegistryAccess registryAccess, ResourceManager resourceManager) {
         long start = System.nanoTime();
         OutputShares result = new OutputShares(recipes);
-        RecordingCollector others = recordOtherMappers(self, serverResources, registryAccess, resourceManager);
+        RecordingCollector reverse = new RecordingCollector();
+        ReversePacking.capture(reverse);
+        RecordingCollector others;
+        try {
+            others = recordOtherMappers(self, serverResources, registryAccess, resourceManager);
+        } finally {
+            ReversePacking.capture(null);
+        }
+        result.reverse = reverse;
         if (others == null) return result;
         boolean silenced = setLogFoundExploits(false);
         int passes = 0;
@@ -176,12 +194,14 @@ final class OutputShares {
                 dropped++;
             }
             for (int k = 0; k < split.outputs().size(); k++) {
-                // A seeded output this recipe doesn't value keeps a conversion at its seed value (#63): the route that
-                // values it more cheaply in the seed may itself rest on seeded values (reinforced epoxy resin's plate,
-                // macerated and melted, valued its dust and its fluid through each other) and vanish once seeding ends.
+                // A seeded output this recipe doesn't value keeps a conversion at its seed share of the inputs (#63): the
+                // route that values it more cheaply in the seed may itself rest on seeded values (reinforced epoxy resin's
+                // plate, macerated and melted, valued its dust and its fluid through each other) and vanish once seeding
+                // ends. A share, not a fixed value, so it follows the inputs (a fixed value kept that dust at 1,819 while
+                // its plate fell to 444).
                 boolean valued = !firstOnly && own[r] != null && own[r][k];
                 if (!valued && seeded[r] != null && seeded[r][k] > 0
-                        && !recipes.addFixed(target, arithmetic, split, k, seeded[r][k])) {
+                        && !GtRecipeEmcMapper.addShare(target, arithmetic, split, k, roundUp(seededShare[r][k]))) {
                     dropped++;
                 }
             }
@@ -204,6 +224,7 @@ final class OutputShares {
         others.replayInto(collector);
         recipes.nodes.replayInto(collector);
         if (provisional != null) provisional.replayInto(collector);
+        restored.replayInto(collector);
         emit(collector);
         collector.finishCollection(registryAccess);
         Map<NormalizedSimpleStack, BigFraction> generated = graph.generateValues();
@@ -368,10 +389,18 @@ final class OutputShares {
                     if (seeded[r] == null) seeded[r] = new double[n];
                     if (seeded[r][k] > 0) continue;
                     seeded[r][k] = rest * weight[k] / total;
+                    if (seededShare[r] == null) seededShare[r] = new double[n];
+                    seededShare[r][k] = seeded[r][k] / cost;
                     rows.add(new Object[] {split, k, seeded[r][k]});
                 }
             }
             if (rows.isEmpty()) {
+                // Nothing else values a dust whose small or tiny dust has a value: packing is its only route.
+                if (restoreOnlyRoutes(reverse, seed)) {
+                    seed = generateValues(others, registryAccess);
+                    strict = true;
+                    continue;
+                }
                 if (!strict) break;
                 strict = false;
                 continue;
@@ -389,6 +418,26 @@ final class OutputShares {
         packingIgnored = 0;
         return seed;
     }
+
+    /**
+     * Puts back the reverse packing conversions into dusts that have no value without them while their small or tiny
+     * dust has one: packing is then the only way to make the dust, so it is its price. True when any were put back.
+     */
+    private boolean restoreOnlyRoutes(RecordingCollector reverse, Map<NormalizedSimpleStack, Double> seed) {
+        if (reverse == null) return false;
+        boolean added = false;
+        for (RecordingCollector.Row row : reverse.conversions()) {
+            if (seed.containsKey(row.output()) || pinned.contains(row.output())) continue;
+            NormalizedSimpleStack ingredient = row.ingredients().keySet().iterator().next();
+            if (!seed.containsKey(ingredient)) continue;
+            restored.addConversion(row.outnumber(), row.output(), row.ingredients(), restored.getArithmetic());
+            restoredDusts.add(row.output());
+            added = true;
+        }
+        return added;
+    }
+
+    private final Set<NormalizedSimpleStack> restoredDusts = new HashSet<>();
 
     /**
      * Splits the recipe's cost across its own outputs: by share, or with fixed values when a share would take away more
