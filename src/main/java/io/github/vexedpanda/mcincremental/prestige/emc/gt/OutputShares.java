@@ -98,7 +98,7 @@ final class OutputShares {
     private final double[][] seeded;
     private RecordingCollector provisional;
     /** Rounds of {@link #seedUnvalued}: each values the outputs of recipes whose inputs the round before valued. */
-    static final int SEED_ROUNDS = 16;
+    static final int SEED_ROUNDS = 32;
 
     private OutputShares(GtRecipeEmcMapper.Recipes recipes) {
         this.recipes = recipes;
@@ -174,6 +174,16 @@ final class OutputShares {
             if (split.first() && (firstOnly || !own[r][0])
                     && !GtRecipeEmcMapper.addShare(target, arithmetic, split, 0, BigFraction.ONE)) {
                 dropped++;
+            }
+            for (int k = 0; k < split.outputs().size(); k++) {
+                // A seeded output this recipe doesn't value keeps a conversion at its seed value (#63): the route that
+                // values it more cheaply in the seed may itself rest on seeded values (reinforced epoxy resin's plate,
+                // macerated and melted, valued its dust and its fluid through each other) and vanish once seeding ends.
+                boolean valued = !firstOnly && own[r] != null && own[r][k];
+                if (!valued && seeded[r] != null && seeded[r][k] > 0
+                        && !recipes.addFixed(target, arithmetic, split, k, seeded[r][k])) {
+                    dropped++;
+                }
             }
             if (firstOnly) continue;
             for (int k = 0; k < split.outputs().size(); k++) {
@@ -293,9 +303,13 @@ final class OutputShares {
      * Gives the seed a value for every output no first-output conversion values (VexedPanda/Mc-incremental#63):
      * decomposition outputs, and byproducts nothing else makes. Without one, chlorine (made only by electrolysis, never
      * as a first output) had no seed value, so nothing made from it was split from the seed or checked for loops, and
-     * a pinned chloroform decomposition set its price. Each recipe whose inputs have values gives its outputs with no
-     * value a fixed value: what its other own outputs leave of its cost once the outputs valued elsewhere are paid,
-     * split as {@link #classify} splits it. Repeated, as each round values more inputs, until nothing new is valued.
+     * a pinned chloroform decomposition set its price. A recipe whose inputs have values and whose one own output has
+     * no value gives it what's left of the cost once the outputs valued elsewhere are paid (electrolysing salt gives
+     * chlorine the salt less its sodium). Only when no such recipe is left does a recipe with several own outputs
+     * value those with none, split as {@link #classify} splits it (by the average value of the others): that share is
+     * a guess, and a whole remainder is a real route (a distillation tower guessing ethylbenzene's share of coal gas
+     * priced it 13 times below the distillery making it alone). Repeated, as each round values more inputs, until
+     * nothing new is valued.
      * The values are only the seed's: the recipe is then classified like any other, its seeded outputs as its own.
      */
     @SuppressWarnings({"rawtypes", "unchecked"})
@@ -303,6 +317,7 @@ final class OutputShares {
             Map<NormalizedSimpleStack, Double> seed) {
         List<Split> splits = recipes.splits;
         provisional = new RecordingCollector();
+        boolean strict = true;
         for (int round = 0; round < SEED_ROUNDS; round++) {
             List<Object[]> rows = new ArrayList<>();
             for (int r = 0; r < splits.size(); r++) {
@@ -317,6 +332,12 @@ final class OutputShares {
                 }
                 if (!missing) continue;
                 findOwn(r, seed, cost);
+                if (strict) {
+                    // First only recipes that leave one output to value: it takes all that's left of the cost.
+                    int owned = 0;
+                    for (int k = 0; k < n; k++) if (own[r][k]) owned++;
+                    if (owned != 1) continue;
+                }
                 double kept = 0;
                 double ownValue = 0;
                 double ownAmount = 0;
@@ -350,7 +371,12 @@ final class OutputShares {
                     rows.add(new Object[] {split, k, seeded[r][k]});
                 }
             }
-            if (rows.isEmpty()) break;
+            if (rows.isEmpty()) {
+                if (!strict) break;
+                strict = false;
+                continue;
+            }
+            strict = true;
             RecordingCollector added = new RecordingCollector();
             for (Object[] row : rows) {
                 recipes.addFixed(added, (IValueArithmetic) added.getArithmetic(), (Split) row[0], (int) row[1], (double) row[2]);
