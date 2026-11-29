@@ -137,9 +137,9 @@ configurations {
 // GregTech CEu Modern, pinned: the exact jar the Pack ships, mirrored as a release asset of the pack repo. Fetched with a
 // plain GET (and checked against its SHA-256) rather than through a Gradle repository: GitHub redirects release assets to
 // presigned storage URLs that refuse the HEAD request Gradle's artifact-only repositories send.
-def gregtechUrl = 'https://github.com/VexedPanda/Mc-incremental/releases/download/gtceu-1.21.1-8.0.0-SNAPSHOT%2B20261025-071601-8602baa-202610251526/gtceu-1.21.1-8.0.0-SNAPSHOT%2B20261025-071601-8602baa.jar'
-def gregtechSha256 = '32c9e5f294a8f9adf80d9768ce5b485b613f6149b06134d1e5e157cceb83ce16'
-def gregtechJar = layout.buildDirectory.file('gregtech/gtceu-1.21.1-8.0.0-SNAPSHOT+20261025-071601-8602baa.jar')
+def gregtechUrl = 'https://github.com/VexedPanda/Mc-incremental/releases/download/gtceu-1.21.1-8.0.0-SNAPSHOT%2B20261128-214235-4b71606-202611290224/gtceu-1.21.1-8.0.0-SNAPSHOT%2B20261128-214235-4b71606.jar'
+def gregtechSha256 = '25cfb2b740d1596a5511a96d92cabc59976da663be98d0b579745bfdcee8f131'
+def gregtechJar = layout.buildDirectory.file('gregtech/gtceu-1.21.1-8.0.0-SNAPSHOT+20261128-214235-4b71606.jar')
 def downloadGregtech = tasks.register('downloadGregtech') {
     inputs.property('url', gregtechUrl)
     inputs.property('sha256', gregtechSha256)
