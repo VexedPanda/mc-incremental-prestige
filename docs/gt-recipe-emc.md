@@ -70,6 +70,17 @@ its own conversion costing its share of the inputs. The shares are found before 
 2. **Own outputs.** An output is the recipe's own when the recipe is what values it in the seed: the first output when
    the recipe gives it its value (or it has none), any other output when nothing else values it. Outputs valued
    elsewhere (byproducts with a value of their own) keep that value.
+   **Packing doesn't price an output (#63).** Packing and unpacking only change a material's form or quantity: a dust
+   into 4 small or 9 tiny dusts and back, an ingot into nuggets or a block and back, any 9-to-1 or 4-to-1 craft with its
+   reverse, GT's packer and unpacker, compressor and extractor doing the same (`Packing`: one item into one other item,
+   EU and time aside, whose exact reverse also exists). So a first output whose seed value is below what the recipe gives
+   it is still the recipe's own when it is cheaper only through packing: its value through every other route, into it or
+   into another form of its material carried over by packing at the exact ratio (no rounding), is the recipe's. Packing
+   still carries a price that another route sets, so a small dust unpacked from a dust ground from an ingot keeps that
+   value. Prussian blue: its reactor (51 potassium ferrocyanide and 4000 mB of iron III chloride into 1 Prussian blue and
+   24 rock salt, 61,168 a run in the Pack) gave its whole cost to Prussian blue, whose 9 tiny dusts (6,796 each, rounded
+   down) packed back into a dust worth 61,164. That made Prussian blue look valued elsewhere, so the reactor was never
+   split and gained the rock salt (49,148 a run); now Prussian blue takes the cost less the rock salt.
 3. **Shares.** The own outputs share what's left of the cost once the other outputs are paid at their values, in
    proportion to their values (an own output with no value weighs the average per unit of the others). The lathe
    turning a tungsten ingot into a rod and 2 small dusts: the small dusts are valued elsewhere (a quarter ingot each),
@@ -153,6 +164,8 @@ within the research's bounds; the built-in time rate doubles every tier (ULV 2, 
 the pack's per tier; an LV and an HV recipe total materials + EU × price + seconds × rate; the lathe and a decomposition
 (potash) are worth no more than their inputs plus EU and time; a tool craft (the small tungsten fluid pipe) caps its
 output, and the lathe sets the RTM alloy, tungsten steel and uranium 235 rods' values below their file crafts' (rod + 2
-small dusts ≤ ingot + EU + time); desulfurizing heavy fuel, light fuel and naphtha makes no more than it costs; fluids use their explicit values (plus EU and time), unlisted fluids take their derived value; a RAM wafer costs its
+small dusts ≤ ingot + EU + time); desulfurizing heavy fuel, light fuel and naphtha makes no more than it costs; the Prussian blue reactor values Prussian
+blue at its cost less the rock salt, although its tiny dusts pack back into a dust for less (its inputs at the Pack's
+values in the test prices); fluids use their explicit values (plus EU and time), unlisted fluids take their derived value; a RAM wafer costs its
 cheapest engraving's wafer (a phosphorus wafer makes 4) plus EU and time, with the lens not counted;
 and the sweep above.

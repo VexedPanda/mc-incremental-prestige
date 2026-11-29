@@ -37,7 +37,9 @@ import net.minecraft.server.packs.resources.ResourceManager;
  * <ul>
  *   <li>An output is the recipe's <em>own</em> when the recipe is what values it: the first output when the recipe
  *       gives it its seed value (or it has none), any other output when nothing else values it. Outputs valued
- *       elsewhere (byproducts with a value of their own) and pinned outputs keep their value.</li>
+ *       elsewhere (byproducts with a value of their own) and pinned outputs keep their value. Packing doesn't value an
+ *       output: a first output cheaper elsewhere only through packing (its tiny dusts packed back into it) is still the
+ *       recipe's ({@link Packing}; #63).</li>
  *   <li>The own outputs share what's left of the cost once the other outputs are paid at their values, in proportion
  *       to their values (an own output with no value weighs the average per unit of those that have one). So the
  *       outputs together are worth the inputs. A recipe whose other outputs already take the whole cost, or with
@@ -85,6 +87,10 @@ final class OutputShares {
     private final boolean[] planned;
     /** Nodes pinned at a fixed value (by other mappers, or listed fluids). */
     Set<NormalizedSimpleStack> pinned = Set.of();
+    /** The packing conversions (VexedPanda/Mc-incremental#63); null until the seed is planned. */
+    private Packing packing;
+    /** Recipes whose first output is cheaper elsewhere only through packing, which is ignored ({@link #findOwn}). */
+    private int packingIgnored;
 
     private OutputShares(GtRecipeEmcMapper.Recipes recipes) {
         this.recipes = recipes;
@@ -135,8 +141,9 @@ final class OutputShares {
             if (silenced) setLogFoundExploits(MappingConfig.logExploits());
         }
         McIncrementalPrestige.LOGGER.info("GT recipe EMC mapper: found output shares in {} ms and {} passes ({} recipes "
-                + "split by share, {} with fixed values, {} keep the first-output conversion)", (System.nanoTime() - start) / 1_000_000,
-                passes, result.count(Kind.SPLIT), result.count(Kind.FIXED), result.count(Kind.SEED));
+                + "split by share, {} with fixed values, {} keep the first-output conversion; {} first outputs valued lower "
+                + "only through packing)", (System.nanoTime() - start) / 1_000_000, passes, result.count(Kind.SPLIT),
+                result.count(Kind.FIXED), result.count(Kind.SEED), result.packingIgnored);
         return result;
     }
 
@@ -188,6 +195,7 @@ final class OutputShares {
     private void plan(RecordingCollector others, Map<NormalizedSimpleStack, Double> seed) {
         List<Split> splits = recipes.splits;
         pinned = recipes.pinned(others);
+        packing = new Packing(others, recipes);
         double[] cost = new double[splits.size()];
         for (int r = 0; r < splits.size(); r++) {
             cost[r] = cost(splits.get(r), seed);
@@ -201,11 +209,21 @@ final class OutputShares {
         }
     }
 
-    /** Which outputs the recipe values itself, at these values (the seed's, or a later pass's). */
+    /**
+     * Which outputs the recipe values itself, at these values (the seed's, or a later pass's). Packing doesn't price an
+     * output (VexedPanda/Mc-incremental#63): the first output is still the recipe's when it is cheaper elsewhere only
+     * through packing, such as its own tiny dusts packed back into a dust ({@link Packing}).
+     */
     private void findOwn(int r, Map<NormalizedSimpleStack, Double> values, double cost) {
         Split split = recipes.splits.get(r);
         Double firstValue = values.get(split.outputs().get(0));
-        boolean valuesFirst = firstValue == null || near(floorValue(cost / split.amounts().get(0).doubleValue()), firstValue, 1e-9);
+        double ownValue = floorValue(cost / split.amounts().get(0).doubleValue());
+        boolean valuesFirst = firstValue == null || near(ownValue, firstValue, 1e-9);
+        if (!valuesFirst && split.first() && firstValue < ownValue && packing != null
+                && near(packing.unpackedValue(split.outputs().get(0), values, pinned, ownValue), ownValue, 1e-9)) {
+            valuesFirst = true;
+            packingIgnored++;
+        }
         for (int k = 0; k < own[r].length; k++) {
             NormalizedSimpleStack output = split.outputs().get(k);
             own[r][k] = !pinned.contains(output) && (k == 0 && split.first() ? valuesFirst : !values.containsKey(output));
@@ -602,7 +620,7 @@ final class OutputShares {
     }
 
     /** The recipe's consumed inputs' value per run; NaN when one has no value. */
-    private static double cost(Split split, Map<NormalizedSimpleStack, Double> values) {
+    static double cost(Split split, Map<NormalizedSimpleStack, Double> values) {
         double total = 0;
         for (var input : split.inputs().entrySet()) {
             Double value = values.get(input.getKey());
@@ -613,7 +631,7 @@ final class OutputShares {
     }
 
     /** ProjectE's rounding of a conversion's value: down to a whole number when at least 1. */
-    private static double floorValue(double value) {
+    static double floorValue(double value) {
         return value >= 1 ? Math.floor(value + 1e-9) : value;
     }
 

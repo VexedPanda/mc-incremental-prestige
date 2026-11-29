@@ -241,6 +241,35 @@ public class GtRecipeEmcGameTests {
         });
     }
 
+    /**
+     * Packing and unpacking don't price a resource (VexedPanda/Mc-incremental#63): Prussian blue is made by the chemical
+     * reactor (51 potassium ferrocyanide and 4000 mB of iron III chloride into 1 Prussian blue and 24 rock salt), and
+     * its tiny dusts packed back into a dust (9 tiny dusts, each a ninth of that recipe's cost, rounded down) must not
+     * count as another route to it. The reactor sets its value: Prussian blue is worth what is left of the inputs, EU and
+     * time once the rock salt is paid. In the Pack it was worth 9 tiny dusts (61,164), so the reactor gained the rock salt.
+     */
+    @GameTest(template = GameTests.EMPTY_TEMPLATE, timeoutTicks = 600)
+    public static void packingTinyDustsDoesNotPricePrussianBlue(GameTestHelper helper) {
+        GameTests.rebuildEmcMap(helper);
+        helper.succeedWhen(() -> {
+            GameTests.assertEmcMapBuilt(helper);
+            ResourceLocation id = ResourceLocation.parse("gtceu:chemical_reactor/prussian_blue");
+            double[] sides = sides(helper, id);
+            double cost = sides[0] + euAndTime(gtRecipe(helper, id.toString()));
+            McIncrementalPrestige.LOGGER.info("GT recipe EMC: {} costs {} and makes {}; Prussian blue dust {}, tiny {}, "
+                    + "rock salt dust {}, potassium ferrocyanide dust {}", id, String.format("%.1f", cost),
+                    String.format("%.1f", sides[1]), emc(helper, "gtceu:prussian_blue_dust"),
+                    emc(helper, "gtceu:tiny_prussian_blue_dust"), emc(helper, "gtceu:rock_salt_dust"),
+                    emc(helper, "gtceu:potassium_ferrocyanide_dust"));
+            helper.assertTrue(sides[1] <= cost + rounding(cost), id + " should make no more EMC than it costs ("
+                    + String.format("%.1f", cost) + "), made " + String.format("%.1f", sides[1]));
+            double rest = cost - 24 * emc(helper, "gtceu:rock_salt_dust");
+            long prussianBlue = emc(helper, "gtceu:prussian_blue_dust");
+            helper.assertTrue(prussianBlue > 0 && prussianBlue <= rest + 2, "Prussian blue dust should be worth what's left "
+                    + "of the recipe's cost once its rock salt is paid (" + String.format("%.1f", rest) + "), got " + prussianBlue);
+        });
+    }
+
     /** The lathe turning a material's ingot into a rod and 2 small dusts: those are worth no more than the ingot + EU + time. */
     private static void assertLatheBalanced(GameTestHelper helper, String material) {
         var holder = helper.getLevel().getServer().getRecipeManager()

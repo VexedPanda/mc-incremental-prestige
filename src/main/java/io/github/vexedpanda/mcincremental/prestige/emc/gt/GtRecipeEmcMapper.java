@@ -204,6 +204,8 @@ public class GtRecipeEmcMapper implements IEMCMapper<NormalizedSimpleStack, Long
         /** GT recipes given an EU and machine-time cost, and crafting recipes mapped because they use a GT tool. */
         int timed;
         int toolCrafting;
+        /** The fake inputs carrying each recipe's EU and machine time. */
+        final Set<NormalizedSimpleStack> euAndTime = new HashSet<>();
         /** The crafting recipes that use a GT tool, by output (also in {@link #nodes}). */
         final Map<NormalizedSimpleStack, List<RecordingCollector.Row>> toolCrafts = new HashMap<>();
 
@@ -261,6 +263,7 @@ public class GtRecipeEmcMapper implements IEMCMapper<NormalizedSimpleStack, Long
             NormalizedSimpleStack node = NSSFake.create("eu and time " + timed + " " + recipe.id);
             nodes.setValueBefore(node, thousandths);
             in.put(node, new BigFraction(1, 1000));
+            euAndTime.add(node);
             timed++;
         }
 
