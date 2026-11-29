@@ -91,6 +91,14 @@ final class OutputShares {
     private Packing packing;
     /** Recipes whose first output is cheaper elsewhere only through packing, which is ignored ({@link #findOwn}). */
     private int packingIgnored;
+    /**
+     * The seed's values for outputs no first-output conversion values ({@link #seedUnvalued}): each recipe's value per
+     * run for its outputs, and their conversions (only while seeding).
+     */
+    private final double[][] seeded;
+    private RecordingCollector provisional;
+    /** Rounds of {@link #seedUnvalued}: each values the outputs of recipes whose inputs the round before valued. */
+    static final int SEED_ROUNDS = 16;
 
     private OutputShares(GtRecipeEmcMapper.Recipes recipes) {
         this.recipes = recipes;
@@ -102,6 +110,7 @@ final class OutputShares {
         weights = new double[n][];
         values = new double[n][];
         planned = new boolean[n];
+        seeded = new double[n][];
     }
 
     /** The recipes whose cost is split across their outputs: by share ({@code fixed} false) or with fixed values. */
@@ -130,7 +139,10 @@ final class OutputShares {
         boolean silenced = setLogFoundExploits(false);
         int passes = 0;
         try {
-            Map<NormalizedSimpleStack, Double> seed = result.generateValues(others, registryAccess);
+            result.pinned = recipes.pinned(others);
+            result.packing = new Packing(others, recipes);
+            Map<NormalizedSimpleStack, Double> seed = result.seedUnvalued(others, registryAccess,
+                    result.generateValues(others, registryAccess));
             result.plan(others, seed);
             double moved = 1;
             while (passes < MAX_PASSES && (passes < PASSES || moved > SETTLED)) {
@@ -181,6 +193,7 @@ final class OutputShares {
         LongToBigFractionCollector collector = new LongToBigFractionCollector(graph);
         others.replayInto(collector);
         recipes.nodes.replayInto(collector);
+        if (provisional != null) provisional.replayInto(collector);
         emit(collector);
         collector.finishCollection(registryAccess);
         Map<NormalizedSimpleStack, BigFraction> generated = graph.generateValues();
@@ -194,8 +207,6 @@ final class OutputShares {
     /** Classifies every recipe from the seed's values. */
     private void plan(RecordingCollector others, Map<NormalizedSimpleStack, Double> seed) {
         List<Split> splits = recipes.splits;
-        pinned = recipes.pinned(others);
-        packing = new Packing(others, recipes);
         double[] cost = new double[splits.size()];
         for (int r = 0; r < splits.size(); r++) {
             cost[r] = cost(splits.get(r), seed);
@@ -216,20 +227,141 @@ final class OutputShares {
      */
     private void findOwn(int r, Map<NormalizedSimpleStack, Double> values, double cost) {
         Split split = recipes.splits.get(r);
-        Double firstValue = values.get(split.outputs().get(0));
+        if (own[r] == null) own[r] = new boolean[split.outputs().size()];
         double ownValue = floorValue(cost / split.amounts().get(0).doubleValue());
-        boolean valuesFirst = firstValue == null || near(ownValue, firstValue, 1e-9);
-        if (!valuesFirst && split.first() && firstValue < ownValue && packing != null
-                && near(packing.unpackedValue(split.outputs().get(0), values, pinned, ownValue), ownValue, 1e-9)) {
-            valuesFirst = true;
-            packingIgnored++;
-        }
+        boolean valuesFirst = valuedHere(split.outputs().get(0), ownValue, values, 1e-9);
         for (int k = 0; k < own[r].length; k++) {
             NormalizedSimpleStack output = split.outputs().get(k);
-            own[r][k] = !pinned.contains(output) && (k == 0 && split.first() ? valuesFirst : !values.containsKey(output));
+            boolean here = k == 0 && split.first() ? valuesFirst : !values.containsKey(output)
+                    || (seeded[r] != null && seeded[r][k] > 0 && valuedHere(output,
+                            floorValue(seeded[r][k] / split.amounts().get(k).doubleValue()), values, 1e-3));
+            own[r][k] = !pinned.contains(output) && here;
         }
         ownToolCrafted(split, own[r], values, cost);
         if (split.first()) ownLargest(split, own[r], values, cost);
+    }
+
+    /**
+     * Whether a recipe giving the output {@code ownValue} is what values it: it has no value, or that value, or one
+     * lower only through packing (VexedPanda/Mc-incremental#63: ProjectE rounds down on every pass through a dust's 4
+     * small or 9 tiny dusts and back, so a dust settles at a multiple of 36 below its route, such as Prussian blue's
+     * 61,164 below its reactor's 61,168).
+     */
+    private boolean valuedHere(NormalizedSimpleStack output, double ownValue, Map<NormalizedSimpleStack, Double> values,
+            double tolerance) {
+        Double value = values.get(output);
+        if (value == null || near(ownValue, value, tolerance)) return true;
+        if (value < ownValue && packing != null
+                && near(packing.unpackedValue(output, values, pinned, ownValue), ownValue, tolerance)) {
+            packingIgnored++;
+            return true;
+        }
+        return false;
+    }
+
+    /** Recipes by what they make. */
+    private Map<NormalizedSimpleStack, List<Split>> makers;
+
+    /** What the recipes making any of this recipe's inputs consume. */
+    private Set<NormalizedSimpleStack> ingredientsOfMakers(Split split) {
+        if (makers == null) {
+            makers = new HashMap<>();
+            for (Split other : recipes.splits) {
+                for (NormalizedSimpleStack output : other.outputs()) makers.computeIfAbsent(output, x -> new ArrayList<>()).add(other);
+            }
+        }
+        Set<NormalizedSimpleStack> ingredients = new HashSet<>();
+        for (NormalizedSimpleStack input : split.inputs().keySet()) {
+            for (Split maker : makers.getOrDefault(input, List.of())) ingredients.addAll(maker.inputs().keySet());
+        }
+        return ingredients;
+    }
+
+    /**
+     * An output's value for weighing it against the recipe's other outputs: its value before packing's rounding
+     * ({@link #valuedHere}; #63), so soda ash, rounded from about 20 down to 8 through its small and tiny dusts, isn't
+     * given a share of a recipe from that rounded value.
+     */
+    private double weighValue(NormalizedSimpleStack output, Map<NormalizedSimpleStack, Double> values) {
+        double value = values.get(output);
+        if (packing == null) return value;
+        double unpacked = packing.unpackedValue(output, values, pinned, Double.POSITIVE_INFINITY);
+        return unpacked > value && unpacked < Double.POSITIVE_INFINITY ? unpacked : value;
+    }
+
+    /**
+     * Gives the seed a value for every output no first-output conversion values (VexedPanda/Mc-incremental#63):
+     * decomposition outputs, and byproducts nothing else makes. Without one, chlorine (made only by electrolysis, never
+     * as a first output) had no seed value, so nothing made from it was split from the seed or checked for loops, and
+     * a pinned chloroform decomposition set its price. Each recipe whose inputs have values gives its outputs with no
+     * value a fixed value: what its other own outputs leave of its cost once the outputs valued elsewhere are paid,
+     * split as {@link #classify} splits it. Repeated, as each round values more inputs, until nothing new is valued.
+     * The values are only the seed's: the recipe is then classified like any other, its seeded outputs as its own.
+     */
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    private Map<NormalizedSimpleStack, Double> seedUnvalued(RecordingCollector others, RegistryAccess registryAccess,
+            Map<NormalizedSimpleStack, Double> seed) {
+        List<Split> splits = recipes.splits;
+        provisional = new RecordingCollector();
+        for (int round = 0; round < SEED_ROUNDS; round++) {
+            List<Object[]> rows = new ArrayList<>();
+            for (int r = 0; r < splits.size(); r++) {
+                Split split = splits.get(r);
+                double cost = cost(split, seed);
+                if (!(cost > 0)) continue;
+                int n = split.outputs().size();
+                boolean missing = false;
+                for (int k = 0; k < n; k++) {
+                    NormalizedSimpleStack output = split.outputs().get(k);
+                    missing |= !seed.containsKey(output) && !pinned.contains(output) && (seeded[r] == null || seeded[r][k] == 0);
+                }
+                if (!missing) continue;
+                findOwn(r, seed, cost);
+                double kept = 0;
+                double ownValue = 0;
+                double ownAmount = 0;
+                for (int k = 0; k < n; k++) {
+                    double amount = split.amounts().get(k).doubleValue();
+                    Double value = seed.get(split.outputs().get(k));
+                    if (!own[r][k]) {
+                        if (value != null) kept += amount * value;
+                    } else if (value != null) {
+                        ownValue += amount * value;
+                        ownAmount += amount;
+                    }
+                }
+                double rest = cost - kept;
+                if (rest <= cost * 1e-9) continue;
+                double perUnit = ownAmount > 0 ? ownValue / ownAmount : 1;
+                double[] weight = new double[n];
+                double total = 0;
+                for (int k = 0; k < n; k++) {
+                    if (!own[r][k]) continue;
+                    Double value = seed.get(split.outputs().get(k));
+                    weight[k] = split.amounts().get(k).doubleValue() * (value != null ? weighValue(split.outputs().get(k), seed) : perUnit);
+                    total += weight[k];
+                }
+                for (int k = 0; k < n; k++) {
+                    NormalizedSimpleStack output = split.outputs().get(k);
+                    if (!own[r][k] || seed.containsKey(output) || weight[k] <= 0) continue;
+                    if (seeded[r] == null) seeded[r] = new double[n];
+                    if (seeded[r][k] > 0) continue;
+                    seeded[r][k] = rest * weight[k] / total;
+                    rows.add(new Object[] {split, k, seeded[r][k]});
+                }
+            }
+            if (rows.isEmpty()) break;
+            RecordingCollector added = new RecordingCollector();
+            for (Object[] row : rows) {
+                recipes.addFixed(added, (IValueArithmetic) added.getArithmetic(), (Split) row[0], (int) row[1], (double) row[2]);
+            }
+            added.replayInto(provisional);
+            packing.addRoutes(added.conversions());
+            seed = generateValues(others, registryAccess);
+        }
+        provisional = null;
+        packingIgnored = 0;
+        return seed;
     }
 
     /**
@@ -268,7 +400,7 @@ final class OutputShares {
         for (int k = 0; k < n; k++) {
             if (!own[r][k]) continue;
             Double value = prices.get(split.outputs().get(k));
-            weights[r][k] = split.amounts().get(k).doubleValue() * (value != null ? value : perUnit);
+            weights[r][k] = split.amounts().get(k).doubleValue() * (value != null ? weighValue(split.outputs().get(k), prices) : perUnit);
             total += weights[r][k];
         }
         for (int k = 0; k < n; k++) weights[r][k] /= total;
@@ -385,21 +517,44 @@ final class OutputShares {
         int n = split.outputs().size();
         boolean[] lowered = new boolean[n];
         double[] weight = new double[n];
+        double[] worth = new double[n];
         double pinnedValue = 0;
-        double total = 0;
+        double rest = 0;
+        List<Integer> lowerable = new ArrayList<>();
         for (int k = 0; k < n; k++) {
             Double value = seed.get(split.outputs().get(k));
             if (value == null) continue;
-            double worth = split.amounts().get(k).doubleValue() * value;
+            worth[k] = split.amounts().get(k).doubleValue() * value;
             if (pinned.contains(split.outputs().get(k))) {
-                pinnedValue += worth;
+                pinnedValue += worth[k];
             } else {
-                lowered[k] = true;
-                weight[k] = worth;
-                total += worth;
+                lowerable.add(k);
+                rest += worth[k];
             }
         }
-        double left = cost - pinnedValue;
+        // An output that a recipe making this one's input consumes isn't lowered: the decomposition undoes that recipe,
+        // so lowering it would walk the loop down (#63: hypochlorous acid, made from chlorine, electrolysed back into
+        // chlorine and pinned hydrogen pulled chlorine to 0).
+        Set<NormalizedSimpleStack> makesInput = ingredientsOfMakers(split);
+        lowerable.removeIf(k -> makesInput.contains(split.outputs().get(k)));
+        rest = 0;
+        for (int k : lowerable) rest += worth[k];
+        for (int k = 0; k < n; k++) {
+            if (!pinned.contains(split.outputs().get(k)) && !lowerable.contains(k)) pinnedValue += worth[k];
+        }
+        // Largest first, until the outputs left at their value are worth less than the inputs (#63): electrolysing
+        // lithium chloride lowers the lithium priced far above it, not the chlorine its other routes value.
+        lowerable.sort((a, b) -> Double.compare(worth[b], worth[a]));
+        double total = 0;
+        for (int k : lowerable) {
+            if (pinnedValue + rest < cost * (1 - 1e-9)) break;
+            lowered[k] = true;
+            rest -= worth[k];
+            Double value = weighValue(split.outputs().get(k), seed);
+            weight[k] = split.amounts().get(k).doubleValue() * value;
+            total += weight[k];
+        }
+        double left = cost - pinnedValue - rest;
         if (total <= 0 || left <= cost * 1e-9) return;
         for (int k = 0; k < n; k++) weight[k] /= total;
         own[r] = lowered;

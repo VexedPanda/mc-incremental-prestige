@@ -84,6 +84,11 @@ final class Packing {
         }
     }
 
+    /** Adds conversions that aren't packing (the seed's values for outputs nothing else values). */
+    void addRoutes(List<RecordingCollector.Row> conversions) {
+        for (RecordingCollector.Row row : conversions) rows.computeIfAbsent(row.output(), x -> new ArrayList<>()).add(row);
+    }
+
     /**
      * The node's cheapest value through routes that aren't packing, into it or into any other form of its material,
      * carried to it through packing at the exact ratios (no rounding); {@code own} is the value the asking recipe gives
