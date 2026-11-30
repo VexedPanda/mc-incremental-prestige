@@ -179,7 +179,8 @@ public class GtRecipeEmcMapper implements IEMCMapper<NormalizedSimpleStack, Long
      * ash, sifting a sludge): it may still set the price of an output it makes for less ({@link OutputShares}).
      */
     record Split(ResourceLocation id, Map<NormalizedSimpleStack, BigFraction> inputs, List<NormalizedSimpleStack> outputs,
-            List<BigFraction> amounts, boolean first, boolean decomposition, boolean chancedOnly, boolean generator) {
+            List<BigFraction> amounts, boolean first, boolean decomposition, boolean chancedOnly, boolean generator,
+            int guaranteed) {
         /**
          * Whether this is a main route to its first output (VexedPanda/Mc-incremental#63, design call 1A): the first
          * output takes the whole cost (#52), and the recipe isn't a generator, whose product is its EU (a plasma
@@ -209,7 +210,7 @@ public class GtRecipeEmcMapper implements IEMCMapper<NormalizedSimpleStack, Long
     }
 
     /** Material forms (GT tag prefix names) whose recycling recipes count as form changes. */
-    private static final Set<String> BASIC_FORMS = Set.of("ingot", "gem", "dust");
+    private static final Set<String> BASIC_FORMS = Set.of("ingot", "gem", "dust", "block");
 
     /** The GT recipes read so far, and the fluid and ingredient-group nodes they use. */
     static final class Recipes {
@@ -277,7 +278,8 @@ public class GtRecipeEmcMapper implements IEMCMapper<NormalizedSimpleStack, Long
             splits.add(new Split(recipe.id, in, List.copyOf(out.keySet()), List.copyOf(out.values()),
                     guaranteed.contains(out.keySet().iterator().next()) && !decomposition
                             && (!recycling || isMaterialFormChange(recipe)), decomposition,
-                    !anyGuaranteed && !decomposition && !recycling, !recipe.getOutputEUt().isEmpty()));
+                    !anyGuaranteed && !decomposition && !recycling, !recipe.getOutputEUt().isEmpty(),
+                    (int) out.keySet().stream().filter(guaranteed::contains).count()));
         }
 
         private static boolean isReversePacking(Map<NormalizedSimpleStack, BigFraction> in, Map<NormalizedSimpleStack, BigFraction> out) {
@@ -351,8 +353,9 @@ public class GtRecipeEmcMapper implements IEMCMapper<NormalizedSimpleStack, Long
 
         /**
          * Whether a recycling recipe only changes the form of one material item (e.g. an arc furnace turning a copper
-         * ingot into annealed copper, a macerator turning a gem into dust): one consumed ingot, gem or dust, and one
-         * guaranteed output.
+         * ingot into annealed copper, a macerator turning a gem into dust): one consumed ingot, gem, dust or (v0.13.0,
+         * VexedPanda/Mc-incremental#101) block, and one guaranteed output. Macerating a clay block is clay dust's main
+         * route.
          */
         private static boolean isMaterialFormChange(GTRecipe recipe) {
             List<Content> items = recipe.inputs.getOrDefault(ItemRecipeCapability.CAP, List.of()).stream()
@@ -622,11 +625,13 @@ public class GtRecipeEmcMapper implements IEMCMapper<NormalizedSimpleStack, Long
     /**
      * EMC per EU at each GT voltage tier from ULV (VexedPanda/Mc-incremental#71): the cheapest generator available by
      * the tier, (fuel EMC + generator time x the time rate) / EU made, from the Pack's
-     * {@code docs/research/emc-pricing/eu_price.py} (rounded down to 4 significant figures). LV and MV gas turbines, a
-     * large steel boiler with large steam turbines at HV, the large gas turbine at EV and IV, the large plasma turbine
-     * from LuV (no cheaper generator is modelled above). ULV takes LV's; a tier past the end takes the last price.
+     * {@code docs/research/emc-pricing/eu_price.py} (rounded down to 4 significant figures; v0.13.0, #63, from the
+     * Pack's v0.12.0 fuel prices): LV and MV combustion generators on high-octane gasoline, a large steel boiler with
+     * large steam turbines at HV, the large gas turbine on nitrobenzene at EV, the extreme combustion engine on
+     * high-octane gasoline at IV, the large plasma turbine from LuV (no cheaper generator is modelled above). ULV takes
+     * LV's; a tier past the end takes the last price.
      */
-    private static final double[] EU_PRICE = {0.006338, 0.006338, 0.003213, 0.001235, 0.0002835, 0.0002835, 9.765625e-05};
+    private static final double[] EU_PRICE = {0.006317, 0.006317, 0.003192, 0.001235, 0.0004671, 0.0004584, 9.765625e-05};
 
     /** EMC per EU at a GT voltage tier ({@link #EU_PRICE}). */
     public static double euPrice(int tier) {

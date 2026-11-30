@@ -35,14 +35,17 @@ other input.
 | Tier | ULV | LV | MV | HV | EV | IV | LuV and above |
 |---|---|---|---|---|---|---|---|
 | Time (EMC per machine-second) | 2 | 4 | 8 | 16 | 32 | 64 | ×2 per tier (UV 512, MAX 32,768) |
-| EU price (EMC per EU) | 0.006338 | 0.006338 | 0.003213 | 0.001235 | 0.0002835 | 0.0002835 | 9.765625e-05 |
+| EU price (EMC per EU) | 0.006317 | 0.006317 | 0.003192 | 0.001235 | 0.0004671 | 0.0004584 | 9.765625e-05 |
 
 **Time doubles every tier** because GT's overclock runs a recipe twice as fast per tier above its own: a recipe valued at
 its own tier then earns no more per second in a faster machine than that machine's own time. **The EU price** is the
 cheapest generator available by the tier, (fuel EMC + generator time × the time rate) ÷ EU made, from the pack's
-`docs/research/emc-pricing/eu_price.py` (rounded down to 4 significant figures): LV and MV gas turbines, a large steel
-boiler with large steam turbines at HV, the large gas turbine at EV and IV, the large plasma turbine from LuV (no
-cheaper generator is modelled above). ULV takes LV's.
+`docs/research/emc-pricing/eu_price.py` (rounded down to 4 significant figures): LV and MV combustion generators on
+high-octane gasoline, a large steel boiler with large steam turbines at HV, the large gas turbine on nitrobenzene at
+EV, the extreme combustion engine on high-octane gasoline at IV, the large plasma turbine from LuV (no cheaper
+generator is modelled above). ULV takes LV's. v0.13.0 (#63) re-took them from the Pack's v0.12.0 fuel prices: EV
+and IV were the large gas turbine on butadiene at about 18 EMC per 1000 mB, which v0.12.0 re-priced, and natural gas,
+which has had no value since, no longer counts as free fuel.
 
 ## Crafting with GT tools (#67)
 
@@ -110,8 +113,8 @@ its own conversion costing its share of the inputs. The shares are found before 
    tower fractions alone, not packing or unpacking, and not a route through the output's own products, such as
    magnesium from magnesium chloride, which only the titanium blast furnace makes from magnesium), is priced only by
    such routes. Anywhere else it is a byproduct, credited at its value: it is
-   never the recipe's own once it has a value, never seeded from what's left of a cost, and a decomposition never
-   lowers it (step 4). The main product takes the cost less those credits. So a compound costs at least its elements,
+   never the recipe's own once it has a value and never seeded from what's left of a cost; only a decomposition that
+   would gain shares its cost with it by amount (step 4, v0.13.0). The main product takes the cost less those credits. So a compound costs at least its elements,
    and breaking it down only loses time: hydrochloric acid is made from hydrogen and chlorine, and electrolysing it
    back no longer gains. Hydrogen's main routes include water electrolysis (its EU and time less the oxygen), oxygen's
    none but a plasma generator, so oxygen is a byproduct with no main route: a main route making such a byproduct
@@ -123,8 +126,13 @@ its own conversion costing its share of the inputs. The shares are found before 
    product takes the cost less its byproducts' credits even when another route values it for less than the recipe's
    whole cost, whenever the recipe would otherwise gain (pyrolysing coal blocks: the coke takes what the creosote
    leaves). While the seed is made, generators value nothing (a plasma generator gave oxygen oxygen plasma's price).
-   Known gap: decomposing a raw material priced below its elements' main routes (biotite, potassium feldspar, basalt,
-   salt, clay) still gains, as such a decomposition doesn't lower what has a main route (#63).
+   Decomposing a raw material priced below its elements' main routes (biotite, potassium feldspar, basalt, salt,
+   clay) gained in v0.12.0, as a decomposition didn't lower what has a main route. Since v0.13.0 (#63, ADR-0010) a
+   decomposition is a real route to its elements, held as a whole: when its outputs would be worth more than its cost,
+   it splits the cost by amount like a tower (step 4). Pricing the minerals at their element content has no solution
+   (the EBF makes silicon from silicon dioxide for 92 more than the feed, and electrolysis yields that silicon plus
+   oxygen for 23, so silicon dioxide would have to rise without end), and would put basalt or andesite above the rock
+   breaker.
    **Distillation towers split by amount (v0.12.0, #63 design call 2A).** GT generates a distillery recipe for each
    tower fraction at the tower's ratio, voiding the rest; each gave its whole feed to its one fraction, so every
    fraction was worth about the whole feed (octane 12,596 per 1000 mB from a cracked light fuel) and the tower's
@@ -132,20 +140,29 @@ its own conversion costing its share of the inputs. The shares are found before 
    tower's at no better ratio) are left out of the seed and only cap their fraction at the whole feed. A tower owns all
    its unpinned fractions, with fixed values: every fraction costs the same per unit (1 item = 1000 mB), except one
    another route makes for less, which keeps that value, and the price per unit is found again without it; together
-   they are worth the tower's inputs. Each pass recomputes this, halfway from the previous values.
+   they are worth the tower's inputs. Each pass recomputes this, halfway from the previous values. A tower's chanced
+   output that has a main route is a leftover, never the tower's (v0.13.0): it is credited at its value. Distilling
+   liquid ender air made ender pearl dust (10%) at the tower's 182 a unit, above its mixer route's 41; electrolysing
+   that dust then gained about 1,965 a run.
 3. **Shares.** The own outputs share what's left of the cost once the other outputs are paid at their values, in
    proportion to their values (an own output with no value weighs the average per unit of the others). The lathe
    turning a tungsten ingot into a rod and 2 small dusts: the small dusts are valued elsewhere (a quarter ingot each),
    so the rod gets the other half.
 4. **Gaining recipes.** When the outputs valued elsewhere are already worth more than the inputs, a decomposition
-   lowers the largest of them, until the rest are worth less than its inputs (#63), so that together they add up to
-   its inputs, in proportion to their values (3 potash electrolysed into 2 potassium: potassium can't be worth more
-   than 1.5 potash). Outputs pinned at a fixed value (custom EMC values,
-   ProjectE's defaults and the tags they pin, listed fluids), and (v0.12.0) outputs with a main route, can't be lowered: they take their value first. Nor can an
-   output that a recipe making the decomposition's input consumes: the decomposition undoes that recipe, and lowering
-   it walks the loop down (hypochlorous acid, made from chlorine, electrolysed into chlorine and listed hydrogen,
-   pulled chlorine to 0; #63). Electrolysing lithium chloride lowers the lithium priced far above it, not its chlorine.
-   Weights use an output's value before packing's rounding (soda ash rounded from 33 to 8 through its tiny dusts).
+   shares its cost by amount (v0.13.0, #63, ADR-0010), as a distillation tower does: every output costs the same per
+   unit (1 item = 1000 mB), except one another route makes for less, which keeps that value, so together they add up to
+   its inputs (3 potash electrolysed into 2 potassium: potassium can't be worth more than 1.5 potash). Outputs with a
+   main route are included: a decomposition is a real route to its elements, and the cheapest route sets a price.
+   Each pass re-checks every decomposition, so one that only starts gaining once its inputs fall is split too.
+   Outputs pinned at a fixed value (custom EMC values, ProjectE's defaults and the tags they pin, listed fluids) can't
+   be lowered: they take their value first, and when they alone are worth more than the inputs nothing is lowered
+   (only re-pricing fixes that). Nor can an output that a recipe making the decomposition's input consumes, when that
+   input is itself priced by recipes: the decomposition undoes that recipe, and lowering it walks the loop down
+   (hypochlorous acid, made from chlorine, electrolysed into chlorine and hydrogen, pulled chlorine to 0; hydrochloric
+   acid). A pinned input can't walk down, so electrolysing pinned silicon dioxide or salt does lower silicon, oxygen
+   and sodium (in the Pack, sodium 354 to 65 and silicon 127 to 16). Until v0.12.0 such a decomposition lowered the
+   largest outputs in proportion to their values, never one with a main route, so biotite, basalt, potassium
+   feldspar, salt and clay electrolysis gained up to 2,144 a run in the Pack.
    In any other gaining recipe whose first output is guaranteed (not recycling), or (v0.11.0, #63) that has only
    chanced outputs and is neither recycling nor decomposition, two kinds of output are lowered, becoming its own:
    - outputs valued by a GT tool craft (#69): an instant craft ignores the byproducts a machine makes, so the machine's
@@ -196,6 +213,12 @@ its own conversion costing its share of the inputs. The shares are found before 
    - A recipe whose inputs have no value in the seed (they are only made as outputs the seed doesn't split, such as
      uranium 235) is split from the first pass that values them, with fixed values. The uranium 235 lathe gained about
      248,000 EMC a run in the GameTest: the file craft values the rod at a whole ingot, and the lathe was never split.
+   - A main route the seed left with the first-output conversion, because another route valued its main product for
+     less there, is split from the first pass in which it is what values that product (v0.13.0, #63): the main product
+     then takes the cost less its byproducts' credits. Electrolysing enriched uranium hexafluoride into uranium-235 and
+     6000 mB of fluorine was such a route: in the seed the enriched fraction carried the whole centrifuge's cost and
+     fusion valued uranium-235 for less, but once the centrifuge was split by amount the electrolysis became the
+     cheapest route and still gave the dust its whole cost, gaining the fluorine (1,127 a run in the Pack).
 
 The private passes take about 7-10 s on top of the mapping itself (2-3 s before #83, with 4 passes); ProjectE's exploit warnings are silenced for them.
 
@@ -231,4 +254,8 @@ cheapest engraving's wafer (a phosphorus wafer makes 4) plus EU and time, with t
 and the sweep above. Since v0.12.0 (#63): air is worth the gas collector's EU and time (about 6 per 1000 mB);
 hydrogen is worth its cheaper main route (water electrolysis or reforming methane), and oxygen and nitrogen about air
 separation by amount; electrolysing hydrochloric acid or chloroform makes no EMC; and distilling oil prices its four
-fractions per unit, together worth the tower's inputs. The test fluids no longer list the gases.
+fractions per unit, together worth the tower's inputs. The test fluids no longer list the gases. Since v0.13.0 (#63,
+#101): electrolysing salt, silicon dioxide, potassium feldspar or ender pearl dust makes no EMC, and ender pearl dust
+is worth no more than its mixer route; electrolysing enriched uranium hexafluoride (listed in the test fluids at the
+Pack's value) makes no EMC, the uranium-235 taking the cost less the fluorine; and 4 clay dust are worth no more than
+macerating a clay block.
