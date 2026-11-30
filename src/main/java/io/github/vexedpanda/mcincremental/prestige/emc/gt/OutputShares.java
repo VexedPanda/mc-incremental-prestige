@@ -338,7 +338,7 @@ final class OutputShares {
         if (split.tower()) {
             // A distillation tower values all its fractions, by amount (#63 design call 2A); refreshTower() keeps those
             // another route makes for less at that route's value.
-            for (int k = 0; k < own[r].length; k++) own[r][k] = !pinned.contains(split.outputs().get(k)) && !locked(r, k);
+            for (int k = 0; k < own[r].length; k++) own[r][k] = !pinned.contains(split.outputs().get(k)) && !locked(r, k, values);
             return;
         }
         double ownValue = floorValue(cost / split.amounts().get(0).doubleValue());
@@ -841,7 +841,7 @@ final class OutputShares {
             NormalizedSimpleStack output = split.outputs().get(k);
             amount[k] = split.amounts().get(k).doubleValue();
             Double value = pass.get(output);
-            if (pinned.contains(output) || locked(r, k)) {
+            if (pinned.contains(output) || locked(r, k, pass)) {
                 elsewhere[k] = value == null ? 0 : value;
                 continue;
             }
@@ -902,10 +902,14 @@ final class OutputShares {
 
     /**
      * Outputs a by-amount split never prices, credited at their value: a tower's chanced output that has a main route
-     * (ender pearl dust from liquid ender air: a leftover), and in a decomposition of something recipes price, what a
-     * recipe making it consumes (the decomposition undoes that recipe; lowering it would walk the loop down).
+     * (ender pearl dust from liquid ender air: a leftover), and in a decomposition of something recipes price, what the
+     * recipe pricing that input consumes (the decomposition undoes that recipe; lowering it would walk the loop down:
+     * hydrochloric acid, made from hydrogen and chlorine). Only a recipe that makes the input for about its price
+     * ({@link #undoes}) counts (VexedPanda/Mc-incremental#63): ammonia, priced from fermented biomass, is also made from
+     * nitrogen and hydrogen for far more, so electrolysing it is a real cheaper route to them and shares its cost by
+     * amount instead of gaining.
      */
-    private boolean locked(int r, int k) {
+    private boolean locked(int r, int k, Map<NormalizedSimpleStack, Double> values) {
         Split split = recipes.splits.get(r);
         NormalizedSimpleStack output = split.outputs().get(k);
         if (split.tower()) return k >= split.guaranteed() && primary.contains(output);
@@ -914,7 +918,38 @@ final class OutputShares {
         for (NormalizedSimpleStack input : split.inputs().keySet()) {
             raw &= recipes.euAndTime.contains(input) || pinned.contains(input);
         }
-        return !raw && ingredientsOfMakers(split).contains(output);
+        if (raw) return false;
+        makers();
+        for (NormalizedSimpleStack input : split.inputs().keySet()) {
+            if (recipes.euAndTime.contains(input) || pinned.contains(input)) continue;
+            for (Split maker : makers.getOrDefault(input, List.of())) {
+                if (maker.inputs().containsKey(output) && undoes(maker, input, values)) return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Whether a recipe making the input could be what prices it: its cost less its other outputs, per unit of the
+     * input, is within {@link #NEAR} of the input's value (or either can't be told yet).
+     */
+    private static boolean undoes(Split maker, NormalizedSimpleStack input, Map<NormalizedSimpleStack, Double> values) {
+        Double price = values.get(input);
+        double cost = cost(maker, values);
+        if (price == null || !(cost > 0)) return true;
+        double amount = 0;
+        double others = 0;
+        for (int k = 0; k < maker.outputs().size(); k++) {
+            NormalizedSimpleStack made = maker.outputs().get(k);
+            double n = maker.amounts().get(k).doubleValue();
+            if (made.equals(input)) {
+                amount += n;
+            } else {
+                Double value = values.get(made);
+                if (value != null) others += n * value;
+            }
+        }
+        return !(amount > 0) || (cost - others) / amount <= price * (1 + NEAR);
     }
 
     /** How far a recipe's fixed values moved, relative to their total (to at least 1 EMC: {@code 1 / SETTLED}). */
