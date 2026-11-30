@@ -70,15 +70,48 @@ its own conversion costing its share of the inputs. The shares are found before 
 2. **Own outputs.** An output is the recipe's own when the recipe is what values it in the seed: the first output when
    the recipe gives it its value (or it has none), any other output when nothing else values it. Outputs valued
    elsewhere (byproducts with a value of their own) keep that value.
+   **Outputs nothing else values are seeded (#63).** Chlorine is made only by electrolysis, never as a first output,
+   so the seed had no value for it: nothing made from chlorine was split from the seed or checked for loops, and in
+   the Pack a chloroform pinned at 283 (6 chlorine and methane cost far more) set chlorine at 93 through its
+   electrolysis, in a loop through hydrochloric acid whose fixed values never settled. So before the shares are found,
+   each recipe whose inputs have values gives its outputs with no value a fixed value in the seed, splitting what its
+   outputs valued elsewhere leave of its cost as step 3 splits it, round after round as more inputs get values. The
+   seeded outputs are then the recipe's own, like a first output it values.
+   **Small and tiny dusts don't price their dust (#63).** ProjectE values a conversion's output in whole EMC, rounded
+   down from 1 up, inside its solver: a tiny dust is a ninth of its dust rounded down, so 9 crafted back are worth up to
+   8 less, and the solver, taking the cheapest route, walked that loop until each dust was a multiple of 36 below its
+   real route (sodium hydroxide 165 to 144, Prussian blue 61,168 to 61,164), or about 8 under 36 (soda ash 34 to 8).
+   So the mapper (`ReversePacking`, run first at the highest priority) wraps ProjectE's other EMC mappers and leaves
+   out every conversion crafting 4 `small_<m>_dust` or 9 `tiny_<m>_dust` into `<m>_dust`, and its own GT packer
+   recipes doing the same. Small and tiny dusts are then a quarter and a ninth of their dust, rounded down; crafting
+   them back gains under 9 EMC per dust, accepted as rounding. Where that crafting is the only way to make the dust
+   (U-235, whose tiny dusts enrichment makes), the seed finds the dust unvalued while its small or tiny dust has a value,
+   and the conversions are put back.
+   **Packing doesn't price an output (#63).** Packing and unpacking only change a material's form or quantity: a dust
+   into 4 small or 9 tiny dusts and back, an ingot into nuggets or a block and back, any 9-to-1 or 4-to-1 craft with its
+   reverse, GT's packer and unpacker, compressor and extractor doing the same (`Packing`: one item into one other item,
+   EU and time aside, whose exact reverse also exists). So a first output whose seed value is below what the recipe gives
+   it is still the recipe's own when it is cheaper only through packing: its value through every other route, into it or
+   into another form of its material carried over by packing at the exact ratio (no rounding), is the recipe's. Packing
+   still carries a price that another route sets, so a small dust unpacked from a dust ground from an ingot keeps that
+   value. Prussian blue: its reactor (51 potassium ferrocyanide and 4000 mB of iron III chloride into 1 Prussian blue and
+   24 rock salt, 61,168 a run in the Pack) gave its whole cost to Prussian blue, whose 9 tiny dusts (6,796 each, rounded
+   down) packed back into a dust worth 61,164. That made Prussian blue look valued elsewhere, so the reactor was never
+   split and gained the rock salt (49,148 a run); now Prussian blue takes the cost less the rock salt.
 3. **Shares.** The own outputs share what's left of the cost once the other outputs are paid at their values, in
    proportion to their values (an own output with no value weighs the average per unit of the others). The lathe
    turning a tungsten ingot into a rod and 2 small dusts: the small dusts are valued elsewhere (a quarter ingot each),
    so the rod gets the other half.
 4. **Gaining recipes.** When the outputs valued elsewhere are already worth more than the inputs, a decomposition
-   lowers them all in proportion to their values until they add up to its inputs (3 potash electrolysed into 2
-   potassium: potassium can't be worth more than 1.5 potash). Outputs pinned at a fixed value (custom EMC values,
-   ProjectE's defaults and the tags they pin, listed fluids) can't be lowered: they take their value first. In any other
-   gaining recipe whose first output is guaranteed (not recycling), two kinds of output are lowered, becoming its own:
+   lowers the largest of them, until the rest are worth less than its inputs (#63), so that together they add up to
+   its inputs, in proportion to their values (3 potash electrolysed into 2 potassium: potassium can't be worth more
+   than 1.5 potash). Outputs pinned at a fixed value (custom EMC values,
+   ProjectE's defaults and the tags they pin, listed fluids) can't be lowered: they take their value first. Nor can an
+   output that a recipe making the decomposition's input consumes: the decomposition undoes that recipe, and lowering
+   it walks the loop down (hypochlorous acid, made from chlorine, electrolysed into chlorine and listed hydrogen,
+   pulled chlorine to 0; #63). Electrolysing lithium chloride lowers the lithium priced far above it, not its chlorine.
+   Weights use an output's value before packing's rounding (soda ash rounded from 33 to 8 through its tiny dusts).
+   In any other gaining recipe whose first output is guaranteed (not recycling), two kinds of output are lowered, becoming its own:
    - outputs valued by a GT tool craft (#69): an instant craft ignores the byproducts a machine makes, so the machine's
      price is the fair one;
    - outputs worth more on their own than the recipe's whole cost (#83), and then (#63) the next most valuable ones,
@@ -153,6 +186,8 @@ within the research's bounds; the built-in time rate doubles every tier (ULV 2, 
 the pack's per tier; an LV and an HV recipe total materials + EU × price + seconds × rate; the lathe and a decomposition
 (potash) are worth no more than their inputs plus EU and time; a tool craft (the small tungsten fluid pipe) caps its
 output, and the lathe sets the RTM alloy, tungsten steel and uranium 235 rods' values below their file crafts' (rod + 2
-small dusts ≤ ingot + EU + time); desulfurizing heavy fuel, light fuel and naphtha makes no more than it costs; fluids use their explicit values (plus EU and time), unlisted fluids take their derived value; a RAM wafer costs its
+small dusts ≤ ingot + EU + time); desulfurizing heavy fuel, light fuel and naphtha makes no more than it costs; the Prussian blue reactor values Prussian
+blue at its cost less the rock salt, although its tiny dusts pack back into a dust for less (its inputs at the Pack's
+values in the test prices); fluids use their explicit values (plus EU and time), unlisted fluids take their derived value; a RAM wafer costs its
 cheapest engraving's wafer (a phosphorus wafer makes 4) plus EU and time, with the lens not counted;
 and the sweep above.

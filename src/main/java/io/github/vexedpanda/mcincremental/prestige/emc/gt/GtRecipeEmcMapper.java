@@ -80,7 +80,8 @@ import net.neoforged.neoforge.fluids.crafting.SizedFluidIngredient;
  * fluid-container ingredients; outputs matching several items or fluids; and per-tick inputs and outputs (EU, which is
  * costed only through the rates, and the rare per-tick item or fluid).
  */
-@EMCMapper(requiredMods = "gtceu")
+// Highest priority: runs first, so it can leave reverse packing out of the other mappers before they run (ReversePacking).
+@EMCMapper(requiredMods = "gtceu", priority = Integer.MAX_VALUE)
 public class GtRecipeEmcMapper implements IEMCMapper<NormalizedSimpleStack, Long> {
     /**
      * What the last mapping found pinned at a fixed value (custom EMC values, ProjectE's defaults, listed fluids): no
@@ -126,6 +127,7 @@ public class GtRecipeEmcMapper implements IEMCMapper<NormalizedSimpleStack, Long
     @Override
     public void addMappings(IMappingCollector<NormalizedSimpleStack, Long> collector, ReloadableServerResources serverResources,
             RegistryAccess registryAccess, ResourceManager resourceManager) {
+        ReversePacking.install();
         Recipes recipes;
         NSSFake.setCurrentNamespace(McIncrementalPrestige.MODID + ":gt_recipes");
         try {
@@ -149,10 +151,12 @@ public class GtRecipeEmcMapper implements IEMCMapper<NormalizedSimpleStack, Long
         IExtendedMappingCollector<NormalizedSimpleStack, Long, ?> target = extended(collector);
         recipes.nodes.replayInto(target);
         int dropped = shares.emit(target);
+        shares.restored.replayInto(target);
         McIncrementalPrestige.LOGGER.info("GT recipe EMC mapper: mapped {} GT recipes, skipped {}", recipes.splits.size(),
                 recipes.skipped);
         McIncrementalPrestige.LOGGER.info("GT recipe EMC mapper: EU and machine time added to {} GT recipes; mapped {} "
-                + "crafting recipes that use a GT tool", recipes.timed, recipes.toolCrafting);
+                + "crafting recipes that use a GT tool; left out {} GT recipes packing small or tiny dusts back into a dust",
+                recipes.timed, recipes.toolCrafting, recipes.reversePacking);
         if (dropped > 0) {
             McIncrementalPrestige.LOGGER.error("GT recipe EMC mapper: {} recipe outputs left out because their amounts "
                     + "don't fit ProjectE's conversions", dropped);
@@ -204,6 +208,10 @@ public class GtRecipeEmcMapper implements IEMCMapper<NormalizedSimpleStack, Long
         /** GT recipes given an EU and machine-time cost, and crafting recipes mapped because they use a GT tool. */
         int timed;
         int toolCrafting;
+        /** GT packer recipes packing small or tiny dusts back into a dust, left out ({@link ReversePacking}). */
+        int reversePacking;
+        /** The fake inputs carrying each recipe's EU and machine time. */
+        final Set<NormalizedSimpleStack> euAndTime = new HashSet<>();
         /** The crafting recipes that use a GT tool, by output (also in {@link #nodes}). */
         final Map<NormalizedSimpleStack, List<RecordingCollector.Row>> toolCrafts = new HashMap<>();
 
@@ -236,12 +244,26 @@ public class GtRecipeEmcMapper implements IEMCMapper<NormalizedSimpleStack, Long
                 skipped++;
                 return;
             }
+            if (isReversePacking(in, out)) {
+                reversePacking++;
+                return;
+            }
             addEuAndTime(recipe, in);
             boolean recycling = recipe.recipeCategory != null && recipe.recipeCategory.id.getPath().endsWith("_recycling");
             boolean decomposition = recipe.id != null && recipe.id.getPath().contains("decomposition_");
             splits.add(new Split(recipe.id, in, List.copyOf(out.keySet()), List.copyOf(out.values()),
                     guaranteed.contains(out.keySet().iterator().next()) && !decomposition
                             && (!recycling || isMaterialFormChange(recipe)), decomposition));
+        }
+
+        private static boolean isReversePacking(Map<NormalizedSimpleStack, BigFraction> in, Map<NormalizedSimpleStack, BigFraction> out) {
+            if (in.size() != 1 || out.size() != 1) return false;
+            var input = in.entrySet().iterator().next();
+            var output = out.entrySet().iterator().next();
+            if (!output.getValue().equals(BigFraction.ONE) || !input.getValue().getDenominator().equals(java.math.BigInteger.ONE)) {
+                return false;
+            }
+            return ReversePacking.isReversePacking(1, output.getKey(), input.getKey(), input.getValue().longValue());
         }
 
         /**
@@ -261,6 +283,7 @@ public class GtRecipeEmcMapper implements IEMCMapper<NormalizedSimpleStack, Long
             NormalizedSimpleStack node = NSSFake.create("eu and time " + timed + " " + recipe.id);
             nodes.setValueBefore(node, thousandths);
             in.put(node, new BigFraction(1, 1000));
+            euAndTime.add(node);
             timed++;
         }
 

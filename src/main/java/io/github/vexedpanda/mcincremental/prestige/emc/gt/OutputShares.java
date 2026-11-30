@@ -37,7 +37,9 @@ import net.minecraft.server.packs.resources.ResourceManager;
  * <ul>
  *   <li>An output is the recipe's <em>own</em> when the recipe is what values it: the first output when the recipe
  *       gives it its seed value (or it has none), any other output when nothing else values it. Outputs valued
- *       elsewhere (byproducts with a value of their own) and pinned outputs keep their value.</li>
+ *       elsewhere (byproducts with a value of their own) and pinned outputs keep their value. Packing doesn't value an
+ *       output: a first output cheaper elsewhere only through packing (its tiny dusts packed back into it) is still the
+ *       recipe's ({@link Packing}; #63).</li>
  *   <li>The own outputs share what's left of the cost once the other outputs are paid at their values, in proportion
  *       to their values (an own output with no value weighs the average per unit of those that have one). So the
  *       outputs together are worth the inputs. A recipe whose other outputs already take the whole cost, or with
@@ -85,6 +87,27 @@ final class OutputShares {
     private final boolean[] planned;
     /** Nodes pinned at a fixed value (by other mappers, or listed fluids). */
     Set<NormalizedSimpleStack> pinned = Set.of();
+    /** The packing conversions (VexedPanda/Mc-incremental#63); null until the seed is planned. */
+    private Packing packing;
+    /** Recipes whose first output is cheaper elsewhere only through packing, which is ignored ({@link #findOwn}). */
+    private int packingIgnored;
+    /**
+     * The seed's values for outputs no first-output conversion values ({@link #seedUnvalued}): each recipe's value per
+     * run for its outputs, and their conversions (only while seeding).
+     */
+    private final double[][] seeded;
+    /** The seeded values as fractions of the recipe's cost in the seed, so the conversion kept for them follows the inputs. */
+    private final double[][] seededShare;
+    private RecordingCollector provisional;
+    /**
+     * Reverse packing conversions ({@link ReversePacking}) put back because they are the only way to make their dust:
+     * U-235 dust is made only from its tiny dusts, which enrichment makes. Added to the real mapping as well.
+     */
+    final RecordingCollector restored = new RecordingCollector();
+    /** The reverse packing conversions ProjectE's other mappers made ({@link ReversePacking}). */
+    private RecordingCollector reverse;
+    /** Rounds of {@link #seedUnvalued}: each values the outputs of recipes whose inputs the round before valued. */
+    static final int SEED_ROUNDS = 32;
 
     private OutputShares(GtRecipeEmcMapper.Recipes recipes) {
         this.recipes = recipes;
@@ -96,6 +119,8 @@ final class OutputShares {
         weights = new double[n][];
         values = new double[n][];
         planned = new boolean[n];
+        seeded = new double[n][];
+        seededShare = new double[n][];
     }
 
     /** The recipes whose cost is split across their outputs: by share ({@code fixed} false) or with fixed values. */
@@ -119,12 +144,23 @@ final class OutputShares {
             RegistryAccess registryAccess, ResourceManager resourceManager) {
         long start = System.nanoTime();
         OutputShares result = new OutputShares(recipes);
-        RecordingCollector others = recordOtherMappers(self, serverResources, registryAccess, resourceManager);
+        RecordingCollector reverse = new RecordingCollector();
+        ReversePacking.capture(reverse);
+        RecordingCollector others;
+        try {
+            others = recordOtherMappers(self, serverResources, registryAccess, resourceManager);
+        } finally {
+            ReversePacking.capture(null);
+        }
+        result.reverse = reverse;
         if (others == null) return result;
         boolean silenced = setLogFoundExploits(false);
         int passes = 0;
         try {
-            Map<NormalizedSimpleStack, Double> seed = result.generateValues(others, registryAccess);
+            result.pinned = recipes.pinned(others);
+            result.packing = new Packing(others, recipes);
+            Map<NormalizedSimpleStack, Double> seed = result.seedUnvalued(others, registryAccess,
+                    result.generateValues(others, registryAccess));
             result.plan(others, seed);
             double moved = 1;
             while (passes < MAX_PASSES && (passes < PASSES || moved > SETTLED)) {
@@ -135,8 +171,9 @@ final class OutputShares {
             if (silenced) setLogFoundExploits(MappingConfig.logExploits());
         }
         McIncrementalPrestige.LOGGER.info("GT recipe EMC mapper: found output shares in {} ms and {} passes ({} recipes "
-                + "split by share, {} with fixed values, {} keep the first-output conversion)", (System.nanoTime() - start) / 1_000_000,
-                passes, result.count(Kind.SPLIT), result.count(Kind.FIXED), result.count(Kind.SEED));
+                + "split by share, {} with fixed values, {} keep the first-output conversion; {} first outputs valued lower "
+                + "only through packing)", (System.nanoTime() - start) / 1_000_000, passes, result.count(Kind.SPLIT),
+                result.count(Kind.FIXED), result.count(Kind.SEED), result.packingIgnored);
         return result;
     }
 
@@ -156,6 +193,18 @@ final class OutputShares {
                     && !GtRecipeEmcMapper.addShare(target, arithmetic, split, 0, BigFraction.ONE)) {
                 dropped++;
             }
+            for (int k = 0; k < split.outputs().size(); k++) {
+                // A seeded output this recipe doesn't value keeps a conversion at its seed share of the inputs (#63): the
+                // route that values it more cheaply in the seed may itself rest on seeded values (reinforced epoxy resin's
+                // plate, macerated and melted, valued its dust and its fluid through each other) and vanish once seeding
+                // ends. A share, not a fixed value, so it follows the inputs (a fixed value kept that dust at 1,819 while
+                // its plate fell to 444).
+                boolean valued = !firstOnly && own[r] != null && own[r][k];
+                if (!valued && seeded[r] != null && seeded[r][k] > 0
+                        && !GtRecipeEmcMapper.addShare(target, arithmetic, split, k, roundUp(seededShare[r][k]))) {
+                    dropped++;
+                }
+            }
             if (firstOnly) continue;
             for (int k = 0; k < split.outputs().size(); k++) {
                 if (!own[r][k]) continue;
@@ -174,6 +223,8 @@ final class OutputShares {
         LongToBigFractionCollector collector = new LongToBigFractionCollector(graph);
         others.replayInto(collector);
         recipes.nodes.replayInto(collector);
+        if (provisional != null) provisional.replayInto(collector);
+        restored.replayInto(collector);
         emit(collector);
         collector.finishCollection(registryAccess);
         Map<NormalizedSimpleStack, BigFraction> generated = graph.generateValues();
@@ -187,7 +238,6 @@ final class OutputShares {
     /** Classifies every recipe from the seed's values. */
     private void plan(RecordingCollector others, Map<NormalizedSimpleStack, Double> seed) {
         List<Split> splits = recipes.splits;
-        pinned = recipes.pinned(others);
         double[] cost = new double[splits.size()];
         for (int r = 0; r < splits.size(); r++) {
             cost[r] = cost(splits.get(r), seed);
@@ -201,18 +251,193 @@ final class OutputShares {
         }
     }
 
-    /** Which outputs the recipe values itself, at these values (the seed's, or a later pass's). */
+    /**
+     * Which outputs the recipe values itself, at these values (the seed's, or a later pass's). Packing doesn't price an
+     * output (VexedPanda/Mc-incremental#63): the first output is still the recipe's when it is cheaper elsewhere only
+     * through packing, such as its own tiny dusts packed back into a dust ({@link Packing}).
+     */
     private void findOwn(int r, Map<NormalizedSimpleStack, Double> values, double cost) {
         Split split = recipes.splits.get(r);
-        Double firstValue = values.get(split.outputs().get(0));
-        boolean valuesFirst = firstValue == null || near(floorValue(cost / split.amounts().get(0).doubleValue()), firstValue, 1e-9);
+        if (own[r] == null) own[r] = new boolean[split.outputs().size()];
+        double ownValue = floorValue(cost / split.amounts().get(0).doubleValue());
+        boolean valuesFirst = valuedHere(split.outputs().get(0), ownValue, values, 1e-9);
         for (int k = 0; k < own[r].length; k++) {
             NormalizedSimpleStack output = split.outputs().get(k);
-            own[r][k] = !pinned.contains(output) && (k == 0 && split.first() ? valuesFirst : !values.containsKey(output));
+            boolean here = k == 0 && split.first() ? valuesFirst : !values.containsKey(output)
+                    || (seeded[r] != null && seeded[r][k] > 0 && valuedHere(output,
+                            floorValue(seeded[r][k] / split.amounts().get(k).doubleValue()), values, 1e-3));
+            own[r][k] = !pinned.contains(output) && here;
         }
         ownToolCrafted(split, own[r], values, cost);
         if (split.first()) ownLargest(split, own[r], values, cost);
     }
+
+    /**
+     * Whether a recipe giving the output {@code ownValue} is what values it: it has no value, or that value, or one
+     * lower only through packing (VexedPanda/Mc-incremental#63: ProjectE rounds down on every pass through a dust's 4
+     * small or 9 tiny dusts and back, so a dust settles at a multiple of 36 below its route, such as Prussian blue's
+     * 61,164 below its reactor's 61,168).
+     */
+    private boolean valuedHere(NormalizedSimpleStack output, double ownValue, Map<NormalizedSimpleStack, Double> values,
+            double tolerance) {
+        Double value = values.get(output);
+        if (value == null || near(ownValue, value, tolerance)) return true;
+        if (value < ownValue && packing != null
+                && near(packing.unpackedValue(output, values, pinned, ownValue), ownValue, tolerance)) {
+            packingIgnored++;
+            return true;
+        }
+        return false;
+    }
+
+    /** Recipes by what they make. */
+    private Map<NormalizedSimpleStack, List<Split>> makers;
+
+    /** What the recipes making any of this recipe's inputs consume. */
+    private Set<NormalizedSimpleStack> ingredientsOfMakers(Split split) {
+        if (makers == null) {
+            makers = new HashMap<>();
+            for (Split other : recipes.splits) {
+                for (NormalizedSimpleStack output : other.outputs()) makers.computeIfAbsent(output, x -> new ArrayList<>()).add(other);
+            }
+        }
+        Set<NormalizedSimpleStack> ingredients = new HashSet<>();
+        for (NormalizedSimpleStack input : split.inputs().keySet()) {
+            for (Split maker : makers.getOrDefault(input, List.of())) ingredients.addAll(maker.inputs().keySet());
+        }
+        return ingredients;
+    }
+
+    /**
+     * An output's value for weighing it against the recipe's other outputs: its value before packing's rounding
+     * ({@link #valuedHere}; #63), so soda ash, rounded from about 20 down to 8 through its small and tiny dusts, isn't
+     * given a share of a recipe from that rounded value.
+     */
+    private double weighValue(NormalizedSimpleStack output, Map<NormalizedSimpleStack, Double> values) {
+        double value = values.get(output);
+        if (packing == null) return value;
+        double unpacked = packing.unpackedValue(output, values, pinned, Double.POSITIVE_INFINITY);
+        return unpacked > value && unpacked < Double.POSITIVE_INFINITY ? unpacked : value;
+    }
+
+    /**
+     * Gives the seed a value for every output no first-output conversion values (VexedPanda/Mc-incremental#63):
+     * decomposition outputs, and byproducts nothing else makes. Without one, chlorine (made only by electrolysis, never
+     * as a first output) had no seed value, so nothing made from it was split from the seed or checked for loops, and
+     * a pinned chloroform decomposition set its price. A recipe whose inputs have values and whose one own output has
+     * no value gives it what's left of the cost once the outputs valued elsewhere are paid (electrolysing salt gives
+     * chlorine the salt less its sodium). Only when no such recipe is left does a recipe with several own outputs
+     * value those with none, split as {@link #classify} splits it (by the average value of the others): that share is
+     * a guess, and a whole remainder is a real route (a distillation tower guessing ethylbenzene's share of coal gas
+     * priced it 13 times below the distillery making it alone). Repeated, as each round values more inputs, until
+     * nothing new is valued.
+     * The values are only the seed's: the recipe is then classified like any other, its seeded outputs as its own.
+     */
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    private Map<NormalizedSimpleStack, Double> seedUnvalued(RecordingCollector others, RegistryAccess registryAccess,
+            Map<NormalizedSimpleStack, Double> seed) {
+        List<Split> splits = recipes.splits;
+        provisional = new RecordingCollector();
+        boolean strict = true;
+        for (int round = 0; round < SEED_ROUNDS; round++) {
+            List<Object[]> rows = new ArrayList<>();
+            for (int r = 0; r < splits.size(); r++) {
+                Split split = splits.get(r);
+                double cost = cost(split, seed);
+                if (!(cost > 0)) continue;
+                int n = split.outputs().size();
+                boolean missing = false;
+                for (int k = 0; k < n; k++) {
+                    NormalizedSimpleStack output = split.outputs().get(k);
+                    missing |= !seed.containsKey(output) && !pinned.contains(output) && (seeded[r] == null || seeded[r][k] == 0);
+                }
+                if (!missing) continue;
+                findOwn(r, seed, cost);
+                if (strict) {
+                    // First only recipes that leave one output to value: it takes all that's left of the cost.
+                    int owned = 0;
+                    for (int k = 0; k < n; k++) if (own[r][k]) owned++;
+                    if (owned != 1) continue;
+                }
+                double kept = 0;
+                double ownValue = 0;
+                double ownAmount = 0;
+                for (int k = 0; k < n; k++) {
+                    double amount = split.amounts().get(k).doubleValue();
+                    Double value = seed.get(split.outputs().get(k));
+                    if (!own[r][k]) {
+                        if (value != null) kept += amount * value;
+                    } else if (value != null) {
+                        ownValue += amount * value;
+                        ownAmount += amount;
+                    }
+                }
+                double rest = cost - kept;
+                if (rest <= cost * 1e-9) continue;
+                double perUnit = ownAmount > 0 ? ownValue / ownAmount : 1;
+                double[] weight = new double[n];
+                double total = 0;
+                for (int k = 0; k < n; k++) {
+                    if (!own[r][k]) continue;
+                    Double value = seed.get(split.outputs().get(k));
+                    weight[k] = split.amounts().get(k).doubleValue() * (value != null ? weighValue(split.outputs().get(k), seed) : perUnit);
+                    total += weight[k];
+                }
+                for (int k = 0; k < n; k++) {
+                    NormalizedSimpleStack output = split.outputs().get(k);
+                    if (!own[r][k] || seed.containsKey(output) || weight[k] <= 0) continue;
+                    if (seeded[r] == null) seeded[r] = new double[n];
+                    if (seeded[r][k] > 0) continue;
+                    seeded[r][k] = rest * weight[k] / total;
+                    if (seededShare[r] == null) seededShare[r] = new double[n];
+                    seededShare[r][k] = seeded[r][k] / cost;
+                    rows.add(new Object[] {split, k, seeded[r][k]});
+                }
+            }
+            if (rows.isEmpty()) {
+                // Nothing else values a dust whose small or tiny dust has a value: packing is its only route.
+                if (restoreOnlyRoutes(reverse, seed)) {
+                    seed = generateValues(others, registryAccess);
+                    strict = true;
+                    continue;
+                }
+                if (!strict) break;
+                strict = false;
+                continue;
+            }
+            strict = true;
+            RecordingCollector added = new RecordingCollector();
+            for (Object[] row : rows) {
+                recipes.addFixed(added, (IValueArithmetic) added.getArithmetic(), (Split) row[0], (int) row[1], (double) row[2]);
+            }
+            added.replayInto(provisional);
+            packing.addRoutes(added.conversions());
+            seed = generateValues(others, registryAccess);
+        }
+        provisional = null;
+        packingIgnored = 0;
+        return seed;
+    }
+
+    /**
+     * Puts back the reverse packing conversions into dusts that have no value without them while their small or tiny
+     * dust has one: packing is then the only way to make the dust, so it is its price. True when any were put back.
+     */
+    private boolean restoreOnlyRoutes(RecordingCollector reverse, Map<NormalizedSimpleStack, Double> seed) {
+        if (reverse == null) return false;
+        boolean added = false;
+        for (RecordingCollector.Row row : reverse.conversions()) {
+            if (seed.containsKey(row.output()) || pinned.contains(row.output())) continue;
+            NormalizedSimpleStack ingredient = row.ingredients().keySet().iterator().next();
+            if (!seed.containsKey(ingredient)) continue;
+            restored.addConversion(row.outnumber(), row.output(), row.ingredients(), restored.getArithmetic());
+            restoredDusts.add(row.output());
+            added = true;
+        }
+        return added;
+    }
+
+    private final Set<NormalizedSimpleStack> restoredDusts = new HashSet<>();
 
     /**
      * Splits the recipe's cost across its own outputs: by share, or with fixed values when a share would take away more
@@ -250,7 +475,7 @@ final class OutputShares {
         for (int k = 0; k < n; k++) {
             if (!own[r][k]) continue;
             Double value = prices.get(split.outputs().get(k));
-            weights[r][k] = split.amounts().get(k).doubleValue() * (value != null ? value : perUnit);
+            weights[r][k] = split.amounts().get(k).doubleValue() * (value != null ? weighValue(split.outputs().get(k), prices) : perUnit);
             total += weights[r][k];
         }
         for (int k = 0; k < n; k++) weights[r][k] /= total;
@@ -367,21 +592,44 @@ final class OutputShares {
         int n = split.outputs().size();
         boolean[] lowered = new boolean[n];
         double[] weight = new double[n];
+        double[] worth = new double[n];
         double pinnedValue = 0;
-        double total = 0;
+        double rest = 0;
+        List<Integer> lowerable = new ArrayList<>();
         for (int k = 0; k < n; k++) {
             Double value = seed.get(split.outputs().get(k));
             if (value == null) continue;
-            double worth = split.amounts().get(k).doubleValue() * value;
+            worth[k] = split.amounts().get(k).doubleValue() * value;
             if (pinned.contains(split.outputs().get(k))) {
-                pinnedValue += worth;
+                pinnedValue += worth[k];
             } else {
-                lowered[k] = true;
-                weight[k] = worth;
-                total += worth;
+                lowerable.add(k);
+                rest += worth[k];
             }
         }
-        double left = cost - pinnedValue;
+        // An output that a recipe making this one's input consumes isn't lowered: the decomposition undoes that recipe,
+        // so lowering it would walk the loop down (#63: hypochlorous acid, made from chlorine, electrolysed back into
+        // chlorine and pinned hydrogen pulled chlorine to 0).
+        Set<NormalizedSimpleStack> makesInput = ingredientsOfMakers(split);
+        lowerable.removeIf(k -> makesInput.contains(split.outputs().get(k)));
+        rest = 0;
+        for (int k : lowerable) rest += worth[k];
+        for (int k = 0; k < n; k++) {
+            if (!pinned.contains(split.outputs().get(k)) && !lowerable.contains(k)) pinnedValue += worth[k];
+        }
+        // Largest first, until the outputs left at their value are worth less than the inputs (#63): electrolysing
+        // lithium chloride lowers the lithium priced far above it, not the chlorine its other routes value.
+        lowerable.sort((a, b) -> Double.compare(worth[b], worth[a]));
+        double total = 0;
+        for (int k : lowerable) {
+            if (pinnedValue + rest < cost * (1 - 1e-9)) break;
+            lowered[k] = true;
+            rest -= worth[k];
+            Double value = weighValue(split.outputs().get(k), seed);
+            weight[k] = split.amounts().get(k).doubleValue() * value;
+            total += weight[k];
+        }
+        double left = cost - pinnedValue - rest;
         if (total <= 0 || left <= cost * 1e-9) return;
         for (int k = 0; k < n; k++) weight[k] /= total;
         own[r] = lowered;
@@ -602,7 +850,7 @@ final class OutputShares {
     }
 
     /** The recipe's consumed inputs' value per run; NaN when one has no value. */
-    private static double cost(Split split, Map<NormalizedSimpleStack, Double> values) {
+    static double cost(Split split, Map<NormalizedSimpleStack, Double> values) {
         double total = 0;
         for (var input : split.inputs().entrySet()) {
             Double value = values.get(input.getKey());
@@ -613,7 +861,7 @@ final class OutputShares {
     }
 
     /** ProjectE's rounding of a conversion's value: down to a whole number when at least 1. */
-    private static double floorValue(double value) {
+    static double floorValue(double value) {
         return value >= 1 ? Math.floor(value + 1e-9) : value;
     }
 

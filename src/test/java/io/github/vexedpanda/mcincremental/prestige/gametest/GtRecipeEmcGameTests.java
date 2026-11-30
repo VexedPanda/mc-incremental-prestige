@@ -241,6 +241,128 @@ public class GtRecipeEmcGameTests {
         });
     }
 
+    /**
+     * Packing and unpacking don't price a resource (VexedPanda/Mc-incremental#63): Prussian blue is made by the chemical
+     * reactor (51 potassium ferrocyanide and 4000 mB of iron III chloride into 1 Prussian blue and 24 rock salt), and
+     * its tiny dusts packed back into a dust (9 tiny dusts, each a ninth of that recipe's cost, rounded down) must not
+     * count as another route to it. The reactor sets its value: Prussian blue is worth what is left of the inputs, EU and
+     * time once the rock salt is paid. In the Pack it was worth 9 tiny dusts (61,164), so the reactor gained the rock salt.
+     */
+    @GameTest(template = GameTests.EMPTY_TEMPLATE, timeoutTicks = 600)
+    public static void packingTinyDustsDoesNotPricePrussianBlue(GameTestHelper helper) {
+        GameTests.rebuildEmcMap(helper);
+        helper.succeedWhen(() -> {
+            GameTests.assertEmcMapBuilt(helper);
+            ResourceLocation id = ResourceLocation.parse("gtceu:chemical_reactor/prussian_blue");
+            double[] sides = sides(helper, id);
+            double cost = sides[0] + euAndTime(gtRecipe(helper, id.toString()));
+            McIncrementalPrestige.LOGGER.info("GT recipe EMC: {} costs {} and makes {}; Prussian blue dust {}, tiny {}, "
+                    + "rock salt dust {}, potassium ferrocyanide dust {}", id, String.format("%.1f", cost),
+                    String.format("%.1f", sides[1]), emc(helper, "gtceu:prussian_blue_dust"),
+                    emc(helper, "gtceu:tiny_prussian_blue_dust"), emc(helper, "gtceu:rock_salt_dust"),
+                    emc(helper, "gtceu:potassium_ferrocyanide_dust"));
+            helper.assertTrue(sides[1] <= cost + rounding(cost), id + " should make no more EMC than it costs ("
+                    + String.format("%.1f", cost) + "), made " + String.format("%.1f", sides[1]));
+            double rest = cost - 24 * emc(helper, "gtceu:rock_salt_dust");
+            long prussianBlue = emc(helper, "gtceu:prussian_blue_dust");
+            helper.assertTrue(prussianBlue >= 10_000 && prussianBlue <= rest + 2, "Prussian blue dust should be worth what's "
+                    + "left of the recipe's cost once its rock salt is paid (" + String.format("%.1f", rest) + "), got " + prussianBlue);
+        });
+    }
+
+    /**
+     * Chlorine is made only by electrolysis, never as a recipe's first output (VexedPanda/Mc-incremental#63), so the seed
+     * must value it from those recipes. And the loop through hydrochloric acid (chlorine and hydrogen into hydrochloric
+     * acid, electrolysed back; chloroform making it from chlorine) must settle with chlorine above 0, and the recipes
+     * making hydrochloric acid and chloroform from chlorine make no EMC.
+     */
+    @GameTest(template = GameTests.EMPTY_TEMPLATE, timeoutTicks = 600)
+    public static void chlorineIsValuedFromItsElectrolysisAndItsLoopSettles(GameTestHelper helper) {
+        GameTests.rebuildEmcMap(helper);
+        helper.succeedWhen(() -> {
+            GameTests.assertEmcMapBuilt(helper);
+            long chlorine = moltenValue(helper, "gtceu:chlorine");
+            ResourceLocation salt = ResourceLocation.parse("gtceu:electrolyzer/decomposition_electrolyzing_salt");
+            double route = sides(helper, salt)[0] + euAndTime(gtRecipe(helper, salt.toString())) - emc(helper, "gtceu:sodium_dust");
+            McIncrementalPrestige.LOGGER.info("GT recipe EMC: chlorine {} per 1000 mB (salt electrolysis less its sodium {}), "
+                    + "hydrochloric acid {}", chlorine, String.format("%.1f", route),
+                    FluidEmc.valuePerBucket(BuiltInRegistries.FLUID.get(ResourceLocation.parse("gtceu:hydrochloric_acid"))));
+            // Electrolysing salt doesn't lower chlorine here: the test's salt (16) is cheaper than the sodium and chlorine
+            // it is made from, and a decomposition never lowers what the recipe making its input consumes.
+            helper.assertTrue(chlorine > 0, "Chlorine should be valued, got " + chlorine);
+            // Not their electrolysis: a recipe splitting its cost by value can make hydrochloric acid or chloroform for
+            // less than the chlorine (and hydrogen) they hold, and a decomposition never lowers what the recipe making its
+            // input consumes, so electrolysing them can gain (reported by the sweep); lowering chlorine there walked the
+            // loop to 0.
+            for (String id : new String[] {"gtceu:chemical_reactor/hydrochloric_acid", "gtceu:chemical_reactor/chloroform"}) {
+                double[] sides = sides(helper, ResourceLocation.parse(id));
+                double cost = sides[0] + euAndTime(gtRecipe(helper, id));
+                McIncrementalPrestige.LOGGER.info("GT recipe EMC: {} costs {} and makes {} ({} pinned)", id,
+                        String.format("%.1f", cost), String.format("%.1f", sides[1]), String.format("%.1f", sides[2]));
+                if (sides[2] > cost) continue;
+                helper.assertTrue(sides[1] <= cost + rounding(cost), id + " should make no more EMC than it costs ("
+                        + String.format("%.1f", cost) + "), made " + String.format("%.1f", sides[1]));
+            }
+        });
+    }
+
+    /**
+     * Crafting 4 small or 9 tiny dusts back into a dust doesn't set its price (VexedPanda/Mc-incremental#63): ProjectE
+     * rounds each down, so walking that loop took a dust to a multiple of 36 below its route (soda ash 34 to 8). The dust
+     * keeps its route; its small and tiny dusts are a quarter and a ninth of it, rounded down, and above 0 wherever the
+     * dust is worth 9 or more. Sodium hydroxide keeps the salt water electrolysis's share, not a rounded one.
+     */
+    @GameTest(template = GameTests.EMPTY_TEMPLATE, timeoutTicks = 600)
+    public static void smallAndTinyDustsDoNotPriceTheirDust(GameTestHelper helper) {
+        GameTests.rebuildEmcMap(helper);
+        helper.succeedWhen(() -> {
+            GameTests.assertEmcMapBuilt(helper);
+            for (String material : new String[] {"soda_ash", "sodium_hydroxide", "gypsum", "prussian_blue", "salt", "copper"}) {
+                long dust = emc(helper, "gtceu:" + material + "_dust");
+                long small = emc(helper, "gtceu:small_" + material + "_dust");
+                long tiny = emc(helper, "gtceu:tiny_" + material + "_dust");
+                McIncrementalPrestige.LOGGER.info("GT recipe EMC: {} dust {}, small {}, tiny {}", material, dust, small, tiny);
+                if (dust == 0) continue;
+                helper.assertTrue(small == dust / 4 && tiny == dust / 9, material + " small and tiny dusts should be a quarter "
+                        + "and a ninth of the dust (" + dust + "), rounded down, got " + small + " and " + tiny);
+                if (dust >= 9) helper.assertTrue(tiny > 0, material + " tiny dust should be above 0, got " + tiny);
+            }
+            helper.assertTrue(emc(helper, "gtceu:soda_ash_dust") > 0 && emc(helper, "gtceu:sodium_hydroxide_dust") > 0,
+                    "Soda ash and sodium hydroxide dusts should have EMC");
+            // 1000 mB of salt water into 3 sodium hydroxide, chlorine and hydrogen: sodium hydroxide's share of it.
+            String id = "gtceu:electrolyzer/salt_water_electrolysis";
+            double[] sides = sides(helper, ResourceLocation.parse(id));
+            double cost = sides[0] + euAndTime(gtRecipe(helper, id));
+            long hydroxide = emc(helper, "gtceu:sodium_hydroxide_dust");
+            helper.assertTrue(sides[1] <= cost + rounding(cost) && 3 * hydroxide >= (cost - 64) / 4, id + " should give sodium "
+                    + "hydroxide a real share of its cost (" + String.format("%.1f", cost) + "), got 3 x " + hydroxide);
+        });
+    }
+
+    /**
+     * Soda ash keeps a value, and the blast furnace making it with calcium chloride from calcite and salt splits its cost
+     * between them by their values before packing's rounding (VexedPanda/Mc-incremental#63: soda ash, rounded from 33
+     * to 8 through its small and tiny dusts, got a share from the 8). With the test's cheap salt it is worth a few EMC,
+     * so its tiny dust is below 1 EMC here; the Pack pins such tiny dusts at 1.
+     */
+    @GameTest(template = GameTests.EMPTY_TEMPLATE, timeoutTicks = 600)
+    public static void sodaAshIsValuedFromItsBlastFurnace(GameTestHelper helper) {
+        GameTests.rebuildEmcMap(helper);
+        helper.succeedWhen(() -> {
+            GameTests.assertEmcMapBuilt(helper);
+            long dust = emc(helper, "gtceu:soda_ash_dust");
+            String id = "gtceu:electric_blast_furnace/soda_ash_from_calcite";
+            double[] sides = sides(helper, ResourceLocation.parse(id));
+            double cost = sides[0] + euAndTime(gtRecipe(helper, id));
+            McIncrementalPrestige.LOGGER.info("GT recipe EMC: soda ash dust {}, tiny {}, sodium hydroxide dust {}; {} costs {} "
+                    + "and makes {}", dust, emc(helper, "gtceu:tiny_soda_ash_dust"), emc(helper, "gtceu:sodium_hydroxide_dust"),
+                    id, String.format("%.1f", cost), String.format("%.1f", sides[1]));
+            helper.assertTrue(dust > 0, "Soda ash dust should have EMC, got " + dust);
+            helper.assertTrue(sides[1] <= cost + rounding(cost), id + " should make no more EMC than it costs ("
+                    + String.format("%.1f", cost) + "), made " + String.format("%.1f", sides[1]));
+        });
+    }
+
     /** The lathe turning a material's ingot into a rod and 2 small dusts: those are worth no more than the ingot + EU + time. */
     private static void assertLatheBalanced(GameTestHelper helper, String material) {
         var holder = helper.getLevel().getServer().getRecipeManager()
