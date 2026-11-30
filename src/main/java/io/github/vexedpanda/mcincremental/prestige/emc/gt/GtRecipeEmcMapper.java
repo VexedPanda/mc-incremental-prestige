@@ -3,6 +3,7 @@ package io.github.vexedpanda.mcincremental.prestige.emc.gt;
 import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.BitSet;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -76,7 +77,7 @@ import net.neoforged.neoforge.fluids.crafting.SizedFluidIngredient;
  *   <li>A conversion never makes its output free ({@link NeverFreeArithmetic}).</li>
  * </ul>
  *
- * <p>Skipped: recipes with no consumed input (left after netting); recipes with ranged ("int provider") amounts or
+ * <p>Skipped: recipes with no consumed input (left after netting) and no EU or machine time; recipes with ranged ("int provider") amounts or
  * fluid-container ingredients; outputs matching several items or fluids; and per-tick inputs and outputs (EU, which is
  * costed only through the rates, and the rare per-tick item or fluid).
  */
@@ -178,7 +179,20 @@ public class GtRecipeEmcMapper implements IEMCMapper<NormalizedSimpleStack, Long
      * ash, sifting a sludge): it may still set the price of an output it makes for less ({@link OutputShares}).
      */
     record Split(ResourceLocation id, Map<NormalizedSimpleStack, BigFraction> inputs, List<NormalizedSimpleStack> outputs,
-            List<BigFraction> amounts, boolean first, boolean decomposition, boolean chancedOnly) {
+            List<BigFraction> amounts, boolean first, boolean decomposition, boolean chancedOnly, boolean generator) {
+        /**
+         * Whether this is a main route to its first output (VexedPanda/Mc-incremental#63, design call 1A): the first
+         * output takes the whole cost (#52), and the recipe isn't a generator, whose product is its EU (a plasma
+         * generator turning oxygen plasma back into oxygen is no route to oxygen).
+         */
+        boolean primary() {
+            return first && !generator;
+        }
+
+        /** A distillation tower: its fractions share its cost by amount ({@link OutputShares}, #63 design call 2A). */
+        boolean tower() {
+            return id != null && id.getPath().startsWith("distillation_tower/") && outputs.size() >= 2;
+        }
     }
 
     private enum Side {
@@ -242,22 +256,28 @@ public class GtRecipeEmcMapper implements IEMCMapper<NormalizedSimpleStack, Long
                 if (net.compareTo(BigFraction.ZERO) > 0) out.put(node, net);
                 else if (net.compareTo(BigFraction.ZERO) < 0) in.put(node, net.negate());
             }
-            if (in.isEmpty() || out.isEmpty()) {
+            if (out.isEmpty()) {
                 skipped++;
                 return;
             }
-            if (isReversePacking(in, out)) {
+            if (!in.isEmpty() && isReversePacking(in, out)) {
                 reversePacking++;
                 return;
             }
+            // Before the skip below: a recipe consuming no material (a gas collector, water electrolysis, the rock
+            // breaker) still costs its EU and machine time, so it is mapped at that (VexedPanda/Mc-incremental#63).
             addEuAndTime(recipe, in);
+            if (in.isEmpty()) {
+                skipped++;
+                return;
+            }
             boolean recycling = recipe.recipeCategory != null && recipe.recipeCategory.id.getPath().endsWith("_recycling");
             boolean decomposition = recipe.id != null && recipe.id.getPath().contains("decomposition_");
             boolean anyGuaranteed = out.keySet().stream().anyMatch(guaranteed::contains);
             splits.add(new Split(recipe.id, in, List.copyOf(out.keySet()), List.copyOf(out.values()),
                     guaranteed.contains(out.keySet().iterator().next()) && !decomposition
                             && (!recycling || isMaterialFormChange(recipe)), decomposition,
-                    !anyGuaranteed && !decomposition && !recycling));
+                    !anyGuaranteed && !decomposition && !recycling, !recipe.getOutputEUt().isEmpty()));
         }
 
         private static boolean isReversePacking(Map<NormalizedSimpleStack, BigFraction> in, Map<NormalizedSimpleStack, BigFraction> out) {
@@ -345,6 +365,49 @@ public class GtRecipeEmcMapper implements IEMCMapper<NormalizedSimpleStack, Long
                 TagPrefix prefix = ChemicalHelper.getPrefix(stack);
                 return prefix != null && BASIC_FORMS.contains(prefix.name());
             });
+        }
+
+        /**
+         * The recipes that make some of a distillation tower's fractions from the same inputs, voiding the rest
+         * (VexedPanda/Mc-incremental#63, design call 2A): GT generates a distillery recipe per tower fraction at the
+         * tower's ratio. Their inputs are in the tower's proportion and their outputs are a subset of the tower's at no
+         * better ratio. Each gives its whole feed to one fraction, so they are left out of the seed ({@link OutputShares})
+         * and only cap their fraction at the whole feed's cost.
+         */
+        BitSet voiding() {
+            BitSet voiding = new BitSet();
+            Map<Set<NormalizedSimpleStack>, List<Integer>> byInputs = new HashMap<>();
+            for (int r = 0; r < splits.size(); r++) {
+                Set<NormalizedSimpleStack> key = new HashSet<>(splits.get(r).inputs().keySet());
+                key.removeAll(euAndTime);
+                if (!key.isEmpty()) byInputs.computeIfAbsent(key, x -> new ArrayList<>()).add(r);
+            }
+            for (var entry : byInputs.entrySet()) {
+                List<Integer> group = entry.getValue();
+                if (group.size() < 2) continue;
+                NormalizedSimpleStack k0 = entry.getKey().iterator().next();
+                for (int a : group) {
+                    Split s = splits.get(a);
+                    for (int b : group) {
+                        Split t = splits.get(b);
+                        if (a == b || !t.tower() || t.outputs().size() <= s.outputs().size()) continue;
+                        BigFraction scale = t.inputs().get(k0).divide(s.inputs().get(k0));
+                        boolean match = true;
+                        for (NormalizedSimpleStack k : entry.getKey()) {
+                            match &= t.inputs().get(k).equals(s.inputs().get(k).multiply(scale));
+                        }
+                        for (int k = 0; k < s.outputs().size() && match; k++) {
+                            int j = t.outputs().indexOf(s.outputs().get(k));
+                            match = j >= 0 && t.amounts().get(j).compareTo(s.amounts().get(k).multiply(scale)) >= 0;
+                        }
+                        if (match) {
+                            voiding.set(a);
+                            break;
+                        }
+                    }
+                }
+            }
+            return voiding;
         }
 
         /** Nodes with a value set before inheriting (pinned): by other mappers, or listed fluids. */
