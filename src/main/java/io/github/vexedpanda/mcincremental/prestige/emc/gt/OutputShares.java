@@ -106,6 +106,8 @@ final class OutputShares {
      */
     private BitSet voiding = new BitSet();
     private boolean seeding;
+    /** Decompositions whose outputs were worth more than their cost: they share it by amount ({@link #refreshTower}). */
+    private final BitSet breakdown = new BitSet();
     /** True only while {@link #seedUnvalued} runs: an output with a main route is then never seeded from a byproduct. */
     private boolean seedingUnvalued;
     /**
@@ -336,7 +338,7 @@ final class OutputShares {
         if (split.tower()) {
             // A distillation tower values all its fractions, by amount (#63 design call 2A); refreshTower() keeps those
             // another route makes for less at that route's value.
-            for (int k = 0; k < own[r].length; k++) own[r][k] = !pinned.contains(split.outputs().get(k));
+            for (int k = 0; k < own[r].length; k++) own[r][k] = !pinned.contains(split.outputs().get(k)) && !locked(r, k);
             return;
         }
         double ownValue = floorValue(cost / split.amounts().get(0).doubleValue());
@@ -601,7 +603,12 @@ final class OutputShares {
         }
         double rest = cost - kept;
         if (rest <= cost * 1e-9) {
-            if (split.decomposition()) lowerAll(r, split, prices, pinned, cost);
+            if (split.decomposition()) {
+                breakdown.set(r);
+                kinds[r] = Kind.FIXED;
+                values[r] = null;
+                refreshTower(r, prices);
+            }
             return;
         }
         if (owned == 0 || (owned == 1 && kept == 0 && split.first() && own[r][0])) return;
@@ -706,7 +713,7 @@ final class OutputShares {
      * (#63), as the rest are still worth more than the inputs once tritium is lowered. It fires only when the largest
      * output alone is worth more than the whole cost; then as few outputs as needed are lowered, the most valuable first.
      * Pinned outputs can't be lowered, outputs with no seed value are left out, and if the rest can't be brought under
-     * the inputs nothing is lowered; decompositions are lowered in proportion instead ({@link #lowerAll}).
+     * the inputs nothing is lowered; decompositions split their cost by amount instead ({@link #refreshTower}).
      */
     private void ownLargest(Split split, boolean[] own, Map<NormalizedSimpleStack, Double> seed, double cost) {
         if (!(cost > 0)) return;
@@ -757,66 +764,6 @@ final class OutputShares {
     }
 
     /**
-     * A recipe whose outputs valued elsewhere are already worth more than its inputs: they are all lowered in proportion
-     * to their values (as fixed values), so that together they are worth the inputs. Pinned outputs can't be lowered:
-     * they take their value first, and if that alone is more than the inputs the recipe is left as it is.
-     */
-    private void lowerAll(int r, Split split, Map<NormalizedSimpleStack, Double> seed, Set<NormalizedSimpleStack> pinned,
-            double cost) {
-        int n = split.outputs().size();
-        boolean[] lowered = new boolean[n];
-        double[] weight = new double[n];
-        double[] worth = new double[n];
-        double pinnedValue = 0;
-        double rest = 0;
-        List<Integer> lowerable = new ArrayList<>();
-        for (int k = 0; k < n; k++) {
-            Double value = seed.get(split.outputs().get(k));
-            if (value == null) continue;
-            worth[k] = split.amounts().get(k).doubleValue() * value;
-            // An output with a main route is paid at its value like a pinned one (#63 design call 1A): breaking a
-            // compound down never sets the price of what has a recipe of its own.
-            if (pinned.contains(split.outputs().get(k)) || byproductWithMainRoute(r, k)) {
-                pinnedValue += worth[k];
-            } else {
-                lowerable.add(k);
-                rest += worth[k];
-            }
-        }
-        // An output that a recipe making this one's input consumes isn't lowered: the decomposition undoes that recipe,
-        // so lowering it would walk the loop down (#63: hypochlorous acid, made from chlorine, electrolysed back into
-        // chlorine and pinned hydrogen pulled chlorine to 0).
-        Set<NormalizedSimpleStack> makesInput = ingredientsOfMakers(split);
-        lowerable.removeIf(k -> makesInput.contains(split.outputs().get(k)));
-        rest = 0;
-        for (int k : lowerable) rest += worth[k];
-        for (int k = 0; k < n; k++) {
-            if (!pinned.contains(split.outputs().get(k)) && !byproductWithMainRoute(r, k) && !lowerable.contains(k)) {
-                pinnedValue += worth[k];
-            }
-        }
-        // Largest first, until the outputs left at their value are worth less than the inputs (#63): electrolysing
-        // lithium chloride lowers the lithium priced far above it, not the chlorine its other routes value.
-        lowerable.sort((a, b) -> Double.compare(worth[b], worth[a]));
-        double total = 0;
-        for (int k : lowerable) {
-            if (pinnedValue + rest < cost * (1 - 1e-9)) break;
-            lowered[k] = true;
-            rest -= worth[k];
-            Double value = weighValue(split.outputs().get(k), seed);
-            weight[k] = split.amounts().get(k).doubleValue() * value;
-            total += weight[k];
-        }
-        double left = cost - pinnedValue - rest;
-        if (total <= 0 || left <= cost * 1e-9) return;
-        for (int k = 0; k < n; k++) weight[k] /= total;
-        own[r] = lowered;
-        weights[r] = weight;
-        kinds[r] = Kind.FIXED;
-        values[r] = fixedValues(r, left, null);
-    }
-
-    /**
      * Recomputes the fixed values from a pass's values, halfway from the previous ones (so they settle), and the shares
      * from the pass's values (VexedPanda/Mc-incremental#83): an output valued elsewhere keeps its value while the inputs
      * may fall below the seed's, so a share taken from the seed would leave that output a larger part of the cost.
@@ -826,6 +773,14 @@ final class OutputShares {
         double moved = 0;
         for (int r = 0; r < splits.size(); r++) {
             Kind before = kinds[r];
+            if (planned[r] && !breakdown.get(r) && splits.get(r).decomposition() && gains(splits.get(r), pass)) {
+                breakdown.set(r);
+                kinds[r] = Kind.FIXED;
+                values[r] = null;
+                refreshTower(r, pass);
+                moved = 1;
+                continue;
+            }
             if (!planned[r]) {
                 planLate(r, pass);
                 if (kinds[r] != before) moved = 1;
@@ -836,8 +791,13 @@ final class OutputShares {
                 if (kinds[r] != before) moved = 1;
                 continue;
             }
+            if (kinds[r] == Kind.SEED) {
+                ownIfNowCheapest(r, splits.get(r), pass);
+                if (kinds[r] != before) moved = 1;
+                continue;
+            }
             if (kinds[r] != Kind.FIXED) continue;
-            if (splits.get(r).tower()) {
+            if (splits.get(r).tower() || breakdown.get(r)) {
                 moved = Math.max(moved, refreshTower(r, pass));
                 continue;
             }
@@ -881,7 +841,7 @@ final class OutputShares {
             NormalizedSimpleStack output = split.outputs().get(k);
             amount[k] = split.amounts().get(k).doubleValue();
             Double value = pass.get(output);
-            if (pinned.contains(output)) {
+            if (pinned.contains(output) || locked(r, k)) {
                 elsewhere[k] = value == null ? 0 : value;
                 continue;
             }
@@ -926,6 +886,35 @@ final class OutputShares {
         own[r] = mine;
         values[r] = next;
         return moved(previous, next);
+    }
+
+    /** Whether the recipe's outputs at these values are worth more than its cost. */
+    private boolean gains(Split split, Map<NormalizedSimpleStack, Double> pass) {
+        double cost = cost(split, pass);
+        if (!(cost > 0)) return false;
+        double worth = 0;
+        for (int k = 0; k < split.outputs().size(); k++) {
+            Double value = pass.get(split.outputs().get(k));
+            if (value != null) worth += split.amounts().get(k).doubleValue() * value;
+        }
+        return worth > cost * (1 + DRIFT);
+    }
+
+    /**
+     * Outputs a by-amount split never prices, credited at their value: a tower's chanced output that has a main route
+     * (ender pearl dust from liquid ender air: a leftover), and in a decomposition of something recipes price, what a
+     * recipe making it consumes (the decomposition undoes that recipe; lowering it would walk the loop down).
+     */
+    private boolean locked(int r, int k) {
+        Split split = recipes.splits.get(r);
+        NormalizedSimpleStack output = split.outputs().get(k);
+        if (split.tower()) return k >= split.guaranteed() && primary.contains(output);
+        if (!split.decomposition()) return false;
+        boolean raw = true;
+        for (NormalizedSimpleStack input : split.inputs().keySet()) {
+            raw &= recipes.euAndTime.contains(input) || pinned.contains(input);
+        }
+        return !raw && ingredientsOfMakers(split).contains(output);
     }
 
     /** How far a recipe's fixed values moved, relative to their total (to at least 1 EMC: {@code 1 / SETTLED}). */
@@ -976,6 +965,30 @@ final class OutputShares {
         if (share * cost <= rest + DRIFT * cost) return;
         kinds[r] = Kind.FIXED;
         values[r] = rest > cost * 1e-9 ? fixedValues(r, rest, null) : null;
+    }
+
+    /**
+     * A main route the seed left with the first-output conversion alone, because another route valued its main product
+     * for less there, is split from the first pass in which it is what values that product (its inputs fell since the
+     * seed, VexedPanda/Mc-incremental#63): the main product then takes the cost less its byproducts' credits, with fixed
+     * values (enriched uranium hexafluoride electrolysis: uranium-235 less the fluorine).
+     */
+    private void ownIfNowCheapest(int r, Split split, Map<NormalizedSimpleStack, Double> pass) {
+        if (!split.primary() || split.tower() || split.outputs().size() < 2 || own[r] == null || own[r][0]) return;
+        NormalizedSimpleStack first = split.outputs().get(0);
+        if (pinned.contains(first) || !pass.containsKey(first)) return;
+        double cost = cost(split, pass);
+        if (!(cost > 0)) return;
+        double ownValue = floorValue(cost / split.amounts().get(0).doubleValue());
+        if (!near(ownValue, pass.get(first), 1e-9)) return;
+        double kept = 0;
+        for (int k = 1; k < split.outputs().size(); k++) {
+            Double value = pass.get(split.outputs().get(k));
+            if (value != null) kept += split.amounts().get(k).doubleValue() * value;
+        }
+        if (kept <= DRIFT * cost) return;
+        findOwn(r, pass, cost);
+        if (own[r][0]) classify(r, pass, cost, null);
     }
 
     private double[] fixedValues(int r, double rest, double[] previous) {

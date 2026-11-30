@@ -135,9 +135,9 @@ public class GtRecipeEmcGameTests {
         helper.succeedWhen(() -> {
             GameTests.assertEmcMapBuilt(helper);
             // LV: gtceu:extractor/extract_arsenic_dust, 1 arsenic dust (512) -> 144 mB of molten arsenic (unlisted, so
-            // valued only from this recipe), 30 EU/t for 75 ticks: 2,250 EU at 0.006338 and 3.75 s at 4 EMC/s.
+            // valued only from this recipe), 30 EU/t for 75 ticks: 2,250 EU at 0.006317 and 3.75 s at 4 EMC/s.
             long arsenic = moltenValue(helper, "gtceu:arsenic");
-            assertTotal(helper, "144 mB of molten arsenic", arsenic * 0.144, 512 + 2_250 * 0.006338 + 3.75 * 4);
+            assertTotal(helper, "144 mB of molten arsenic", arsenic * 0.144, 512 + 2_250 * 0.006317 + 3.75 * 4);
             // HV: gtceu:chemical_reactor/cyclohexane, a nickel dust, 1000 mB of benzene and 6000 mB of hydrogen (free)
             // -> 1000 mB of cyclohexane (nothing else makes it), 480 EU/t for 400 ticks: 192,000 EU at 0.001235 and 20 s
             // at 16 EMC/s.
@@ -499,8 +499,11 @@ public class GtRecipeEmcGameTests {
      * their first output: water electrolysis (its EU and time less the oxygen, per 1000 mB) and reforming methane with
      * water (the methane, EU and time less the carbon dioxide, over 8000 mB), the cheaper here; hydrogen is worth the
      * cheaper of those (other main routes may only undercut it a little), not what an electrolysis of a compound leaves
-     * (calcium hydroxide's left it 0.07). Oxygen has no main route of its own (only a generator makes it first): air
-     * separation gives it its part of the cost by amount alongside nitrogen, so both are about the same per 1000 mB.
+     * (calcium hydroxide's left it 0.07). Since v0.13.0 a decomposition that would gain shares its cost by amount, so it
+     * may price hydrogen lower: glycerol, cheap in the test prices, electrolysed into 3 carbon, 8000 mB of hydrogen and
+     * 3000 mB of oxygen (its cost over 14 units, about 7.6 per 1000 mB). Oxygen has no main route of its own (only a
+     * generator makes it first): air separation gives it its part of the cost by amount alongside nitrogen, so both are
+     * about the same per 1000 mB, unless glycerol electrolysis gives it less.
      */
     @GameTest(template = GameTests.EMPTY_TEMPLATE, timeoutTicks = 600)
     public static void hydrogenAndOxygenAreValuedFromTheirMainRoutes(GameTestHelper helper) {
@@ -515,16 +518,21 @@ public class GtRecipeEmcGameTests {
             double reforming = (moltenValue(helper, "gtceu:methane") - moltenValue(helper, "gtceu:carbon_dioxide")
                     + euAndTime(gtRecipe(helper, "gtceu:chemical_reactor/carbon_dioxide_from_methane"))) / 8;
             double mainRoute = Math.min(electrolysis, reforming);
+            String glycerol = "gtceu:electrolyzer/decomposition_electrolyzing_glycerol";
+            double byAmount = (sides(helper, ResourceLocation.parse(glycerol))[0] + euAndTime(gtRecipe(helper, glycerol))) / 14;
+            double cheapest = Math.min(mainRoute, byAmount);
             double separation = (10 * air + euAndTime(gtRecipe(helper, "gtceu:centrifuge/air_separation"))) / 4.9;
             McIncrementalPrestige.LOGGER.info("GT recipe EMC: hydrogen {}, oxygen {}, nitrogen {}, air {} per 1000 mB; water "
                     + "electrolysis gives hydrogen {}, reforming methane {}, air separation {} per 1000 mB", hydrogen, oxygen,
                     nitrogen, air, String.format("%.1f", electrolysis), String.format("%.1f", reforming),
                     String.format("%.1f", separation));
-            helper.assertTrue(hydrogen <= mainRoute + 1 && hydrogen >= mainRoute * 0.8, "Hydrogen should be worth its "
+            helper.assertTrue(hydrogen <= mainRoute + 1 && hydrogen >= cheapest * 0.8, "Hydrogen should be worth its "
                     + "cheaper main route (water electrolysis " + String.format("%.1f", electrolysis) + ", reforming methane "
-                    + String.format("%.1f", reforming) + "), not a byproduct's remainder; got " + hydrogen);
-            helper.assertTrue(oxygen >= separation / 2 && oxygen <= separation + 1, "Oxygen should be worth about its "
-                    + "part of air separation by amount (" + String.format("%.1f", separation) + "), got " + oxygen);
+                    + String.format("%.1f", reforming) + ") or glycerol electrolysis by amount (" + String.format("%.1f",
+                    byAmount) + "), not a byproduct's remainder; got " + hydrogen);
+            helper.assertTrue(oxygen >= Math.min(separation / 2, byAmount * 0.8) && oxygen <= separation + 1, "Oxygen "
+                    + "should be worth about its part of air separation by amount (" + String.format("%.1f", separation)
+                    + ") or of glycerol electrolysis (" + String.format("%.1f", byAmount) + "), got " + oxygen);
             helper.assertTrue(nitrogen <= separation + 1 && nitrogen >= separation / 2, "Nitrogen should be worth about "
                     + "air separation by amount (" + String.format("%.1f", separation) + "), got " + nitrogen);
         });
@@ -548,6 +556,78 @@ public class GtRecipeEmcGameTests {
                 helper.assertTrue(sides[1] <= cost + rounding(cost), id + " should make no more EMC than it costs ("
                         + String.format("%.1f", cost) + "), made " + String.format("%.1f", sides[1]));
             }
+        });
+    }
+
+    /**
+     * Breaking a raw material down into its elements makes no EMC (VexedPanda/Mc-incremental#63, ADR-0010): the
+     * decomposition is a real route to its elements, held as a whole, so when its outputs at their other routes' values
+     * are worth more than its cost they share it by amount instead. Salt and silicon dioxide are pinned; potassium
+     * feldspar and ender pearl dust are made or priced by other recipes. (Clay is left out: the test prices pin
+     * aluminium at 1,024, so its 2 aluminium alone are worth more than the clay; only re-pricing fixes that.) Ender pearl dust is the 10% leftover of
+     * the liquid ender air tower, which must not set its price above the mixer that makes it.
+     */
+    @GameTest(template = GameTests.EMPTY_TEMPLATE, timeoutTicks = 600)
+    public static void decomposingARawMaterialMakesNoEmc(GameTestHelper helper) {
+        GameTests.rebuildEmcMap(helper);
+        helper.succeedWhen(() -> {
+            GameTests.assertEmcMapBuilt(helper);
+            for (String id : new String[] {"gtceu:electrolyzer/decomposition_electrolyzing_salt",
+                    "gtceu:electrolyzer/decomposition_electrolyzing_silicon_dioxide",
+                    "gtceu:electrolyzer/decomposition_electrolyzing_potassium_feldspar",
+                    "gtceu:electrolyzer/decomposition_electrolyzing_ender_pearl"}) {
+                double[] sides = sides(helper, ResourceLocation.parse(id));
+                double cost = sides[0] + euAndTime(gtRecipe(helper, id));
+                McIncrementalPrestige.LOGGER.info("GT recipe EMC: {} costs {} and makes {}", id, String.format("%.1f", cost),
+                        String.format("%.1f", sides[1]));
+                helper.assertTrue(sides[1] <= cost + rounding(cost), id + " should make no more EMC than it costs ("
+                        + String.format("%.1f", cost) + "), made " + String.format("%.1f", sides[1]));
+            }
+            String mixer = "gtceu:mixer/ender_pearl_dust";
+            double[] sides = sides(helper, ResourceLocation.parse(mixer));
+            double cost = sides[0] + euAndTime(gtRecipe(helper, mixer));
+            helper.assertTrue(sides[1] <= cost + rounding(cost), "Ender pearl dust should be worth no more than its mixer "
+                    + "route (" + String.format("%.1f", cost) + " for 10), got " + String.format("%.1f", sides[1]));
+        });
+    }
+
+    /**
+     * A main route's byproducts are credited even when the route only becomes the cheapest after the seed
+     * (VexedPanda/Mc-incremental#63): electrolysing enriched uranium hexafluoride makes uranium-235 and 6000 mB of
+     * fluorine, and the uranium-235 takes the cost less the fluorine, so the recipe makes no EMC. Enriched uranium
+     * hexafluoride is listed in the test fluids at the Pack's value (2,371 per 1000 mB).
+     */
+    @GameTest(template = GameTests.EMPTY_TEMPLATE, timeoutTicks = 600)
+    public static void enrichedUraniumHexafluorideElectrolysisCreditsItsFluorine(GameTestHelper helper) {
+        GameTests.rebuildEmcMap(helper);
+        helper.succeedWhen(() -> {
+            GameTests.assertEmcMapBuilt(helper);
+            String id = "gtceu:electrolyzer/enriched_uranium_hexafluoride_separation";
+            double[] sides = sides(helper, ResourceLocation.parse(id));
+            double cost = sides[0] + euAndTime(gtRecipe(helper, id));
+            McIncrementalPrestige.LOGGER.info("GT recipe EMC: {} costs {} and makes {}; uranium-235 dust {}", id,
+                    String.format("%.1f", cost), String.format("%.1f", sides[1]), emc(helper, "gtceu:uranium_235_dust"));
+            helper.assertTrue(sides[1] <= cost + rounding(cost), id + " should make no more EMC than it costs ("
+                    + String.format("%.1f", cost) + "), made " + String.format("%.1f", sides[1]));
+        });
+    }
+
+    /**
+     * Macerating a clay block is a form change, a main route to clay dust (VexedPanda/Mc-incremental#101): 4 clay dust
+     * are worth no more than the block plus the macerator's EU and time.
+     */
+    @GameTest(template = GameTests.EMPTY_TEMPLATE, timeoutTicks = 600)
+    public static void clayDustIsValuedFromMaceratingClay(GameTestHelper helper) {
+        GameTests.rebuildEmcMap(helper);
+        helper.succeedWhen(() -> {
+            GameTests.assertEmcMapBuilt(helper);
+            String id = "gtceu:macerator/macerate_clay";
+            double[] sides = sides(helper, ResourceLocation.parse(id));
+            double cost = sides[0] + euAndTime(gtRecipe(helper, id));
+            long dust = emc(helper, "gtceu:clay_dust");
+            McIncrementalPrestige.LOGGER.info("GT recipe EMC: {} costs {}; clay dust {}", id, String.format("%.1f", cost), dust);
+            helper.assertTrue(dust > 0 && 4 * dust <= cost + rounding(cost), "4 clay dust should be worth no more than "
+                    + "macerating a clay block (" + String.format("%.1f", cost) + "), got 4 x " + dust);
         });
     }
 
@@ -642,7 +722,7 @@ public class GtRecipeEmcGameTests {
                     + GTValues.VN[tier] + " should be double " + GTValues.VN[tier - 1] + "'s, got "
                     + GtRecipeEmcMapper.timeRate(tier));
         }
-        double[] euPrice = {0.006338, 0.006338, 0.003213, 0.001235, 0.0002835, 0.0002835, 9.765625e-05};
+        double[] euPrice = {0.006317, 0.006317, 0.003192, 0.001235, 0.0004671, 0.0004584, 9.765625e-05};
         for (int tier = GTValues.ULV; tier <= GTValues.MAX; tier++) {
             double expected = euPrice[Math.min(tier, euPrice.length - 1)];
             helper.assertTrue(GtRecipeEmcMapper.euPrice(tier) == expected, "The EU price at " + GTValues.VN[tier]
