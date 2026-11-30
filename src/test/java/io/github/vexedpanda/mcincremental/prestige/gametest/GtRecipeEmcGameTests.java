@@ -363,6 +363,116 @@ public class GtRecipeEmcGameTests {
         });
     }
 
+    /**
+     * A turbine rotor is one item whose material and durability are data components (VexedPanda/Mc-incremental#63):
+     * ProjectE values each assembled rotor stack from its own recipe, and falls back to the plain item for any other
+     * stack, such as a rotor worn by one tick in a turbine. The plain item is worth the cheapest assembled rotor, so a
+     * worn rotor (the plain value scaled by its durability) is worth no more than a fresh one, and never 0.
+     */
+    @GameTest(template = GameTests.EMPTY_TEMPLATE, timeoutTicks = 600)
+    public static void aTurbineRotorsPlainItemIsWorthItsCheapestRotor(GameTestHelper helper) {
+        GameTests.rebuildEmcMap(helper);
+        helper.succeedWhen(() -> {
+            GameTests.assertEmcMapBuilt(helper);
+            Item rotor = BuiltInRegistries.ITEM.get(ResourceLocation.parse("gtceu:turbine_rotor"));
+            var assembler = (GTRecipeType) BuiltInRegistries.RECIPE_TYPE.get(ResourceLocation.parse("gtceu:assembler"));
+            long cheapest = Long.MAX_VALUE;
+            int valued = 0;
+            for (RecipeHolder<GTRecipe> holder : helper.getLevel().getServer().getRecipeManager().getAllRecipesFor(assembler)) {
+                List<Content> outputs = holder.value().outputs.getOrDefault(ItemRecipeCapability.CAP, List.of());
+                if (outputs.size() != 1) continue;
+                ItemStack[] items = ItemRecipeCapability.CAP.of(outputs.get(0).content()).ingredient().getItems();
+                if (items.length != 1 || items[0].getItem() != rotor || items[0].getComponentsPatch().isEmpty()) continue;
+                ItemStack fresh = items[0].copy();
+                long value = IEMCProxy.INSTANCE.getValue(fresh);
+                double[] sides = costAndOutputs(holder.value());
+                if (value <= 0 || sides == null) continue;
+                valued++;
+                double cost = sides[0] + euAndTime(holder.value());
+                ItemStack worn = fresh.copy();
+                worn.setDamageValue(1);
+                long wornValue = IEMCProxy.INSTANCE.getValue(worn);
+                McIncrementalPrestige.LOGGER.info("GT recipe EMC: {} makes a rotor worth {} (cost {}), worn by 1: {}", holder.id(),
+                        value, String.format("%.1f", cost), wornValue);
+                helper.assertTrue(value <= cost + rounding(cost), holder.id() + " should make a rotor worth no more than it "
+                        + "costs (" + String.format("%.1f", cost) + "), got " + value);
+                helper.assertTrue(wornValue > 0 && wornValue <= value, "A rotor from " + holder.id() + " worn by 1 should be "
+                        + "worth more than 0 and no more than the fresh rotor (" + value + "), got " + wornValue);
+                cheapest = Math.min(cheapest, value);
+            }
+            helper.assertTrue(valued > 0, "Expected at least one assembled turbine rotor with EMC");
+            long plain = IEMCProxy.INSTANCE.getValue(rotor);
+            helper.assertTrue(plain == cheapest, "The plain turbine rotor should be worth the cheapest assembled rotor ("
+                    + cheapest + "), got " + plain);
+        });
+    }
+
+    /**
+     * Crafting 9 tiny blaze dusts back into blaze powder doesn't set its price (VexedPanda/Mc-incremental#63): blaze
+     * powder is a vanilla item GT uses as the blaze material's dust, so it isn't named {@code blaze_dust}, but it is
+     * recognised by GT's material forms. Its value is that of its real routes (the rod crafted into 2 or ground into 3,
+     * or a GT recipe), not walked down through rounded tiny dusts (512 would walk to 504, a multiple of 36).
+     */
+    @GameTest(template = GameTests.EMPTY_TEMPLATE, timeoutTicks = 600)
+    public static void tinyBlazeDustsDoNotPriceBlazePowder(GameTestHelper helper) {
+        GameTests.rebuildEmcMap(helper);
+        helper.succeedWhen(() -> {
+            GameTests.assertEmcMapBuilt(helper);
+            helper.assertTrue(GtRecipeEmcMapper.isReversePacking("minecraft:blaze_powder", "gtceu:tiny_blaze_dust", 9)
+                    && GtRecipeEmcMapper.isReversePacking("minecraft:blaze_powder", "gtceu:small_blaze_dust", 4)
+                    && GtRecipeEmcMapper.isReversePacking("minecraft:gunpowder", "gtceu:tiny_gunpowder_dust", 9)
+                    && !GtRecipeEmcMapper.isReversePacking("minecraft:blaze_powder", "gtceu:tiny_gunpowder_dust", 9),
+                    "Small and tiny blaze dusts and gunpowder dusts should be recognised as packing into their vanilla dust");
+            long powder = emc(helper, "minecraft:blaze_powder");
+            // A rod crafted into 2 powder, or ground into 3 in a mortar (a GT tool craft), or a GT recipe (not recycling,
+            // which values no output another route values).
+            double route = emc(helper, "minecraft:blaze_rod") / 3.0;
+            Item item = BuiltInRegistries.ITEM.get(ResourceLocation.parse("minecraft:blaze_powder"));
+            for (var type : BuiltInRegistries.RECIPE_TYPE) {
+                if (!(type instanceof GTRecipeType gtType)) continue;
+                for (RecipeHolder<GTRecipe> holder : helper.getLevel().getServer().getRecipeManager().getAllRecipesFor(gtType)) {
+                    List<Content> outputs = holder.value().outputs.getOrDefault(ItemRecipeCapability.CAP, List.of());
+                    if (outputs.size() != 1 || !holder.value().outputs.getOrDefault(FluidRecipeCapability.CAP, List.of()).isEmpty()
+                            || outputs.get(0).chance() < outputs.get(0).maxChance()) continue;
+                    var output = ItemRecipeCapability.CAP.of(outputs.get(0).content());
+                    ItemStack[] items = output.ingredient().getItems();
+                    if (items.length != 1 || items[0].getItem() != item || holder.id().getPath().contains("blaze_dust")
+                            || (holder.value().recipeCategory != null
+                                    && holder.value().recipeCategory.id.getPath().endsWith("_recycling"))) continue;
+                    double[] sides = costAndOutputs(holder.value());
+                    if (sides == null) continue;
+                    route = Math.min(route, (sides[0] + euAndTime(holder.value())) / output.count());
+                }
+            }
+            McIncrementalPrestige.LOGGER.info("GT recipe EMC: blaze powder {}, cheapest route {}, tiny blaze dust {}", powder,
+                    String.format("%.1f", route), emc(helper, "gtceu:tiny_blaze_dust"));
+            helper.assertTrue(powder > 0 && powder >= Math.floor(route) - 1, "Blaze powder should be worth its cheapest "
+                    + "route (" + String.format("%.1f", route) + "), not less through its tiny dusts, got " + powder);
+        });
+    }
+
+    /**
+     * A recipe with only chanced outputs sets the price of an output it makes for far less than other routes value it
+     * (VexedPanda/Mc-incremental#63): centrifuging ash gives a 15% chance of magnesia, which the magnesite route prices
+     * at many times the ash. Its outputs are then worth no more than its inputs plus its EU and time.
+     */
+    @GameTest(template = GameTests.EMPTY_TEMPLATE, timeoutTicks = 600)
+    public static void ashSeparationSetsMagnesiasValue(GameTestHelper helper) {
+        GameTests.rebuildEmcMap(helper);
+        helper.succeedWhen(() -> {
+            GameTests.assertEmcMapBuilt(helper);
+            String id = "gtceu:centrifuge/ash_separation";
+            double[] sides = sides(helper, ResourceLocation.parse(id));
+            double cost = sides[0] + euAndTime(gtRecipe(helper, id));
+            long magnesia = emc(helper, "gtceu:magnesia_dust");
+            McIncrementalPrestige.LOGGER.info("GT recipe EMC: {} costs {} and makes {} ({} pinned); magnesia {}", id,
+                    String.format("%.1f", cost), String.format("%.1f", sides[1]), String.format("%.1f", sides[2]), magnesia);
+            helper.assertTrue(magnesia > 0, "Magnesia should have EMC, got " + magnesia);
+            helper.assertTrue(sides[1] <= cost + rounding(cost), id + " should make no more EMC than it costs ("
+                    + String.format("%.1f", cost) + "), made " + String.format("%.1f", sides[1]));
+        });
+    }
+
     /** The lathe turning a material's ingot into a rod and 2 small dusts: those are worth no more than the ingot + EU + time. */
     private static void assertLatheBalanced(GameTestHelper helper, String material) {
         var holder = helper.getLevel().getServer().getRecipeManager()

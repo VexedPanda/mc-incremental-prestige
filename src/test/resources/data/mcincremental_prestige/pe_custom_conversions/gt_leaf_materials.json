@@ -1,5 +1,5 @@
 {
-  "comment": "GameTest-only (never in the jar): prices for the GT leaf materials that no recipe chain values, so the GT recipe EMC mapper (VexedPanda/Mc-incremental#52) can value machines and circuits up to EV, plus tungsten, ruthenium and molybdenum (the lathe tests; RTM alloy) potash (the decomposition test) and potassium ferrocyanide and rock salt at the Pack's values (the Prussian blue test, #63: its recipe then costs 61,168 a run, which a dust's 9 tiny dusts can't carry without rounding). The Pack prices these itself in config/ProjectE/custom_emc.json.",
+  "comment": "GameTest-only (never in the jar): prices for the GT leaf materials that no recipe chain values, so the GT recipe EMC mapper (VexedPanda/Mc-incremental#52) can value machines and circuits up to EV, plus tungsten, ruthenium and molybdenum (the lathe tests; RTM alloy) potash (the decomposition test), ash and magnesite (the ash separation test: magnesite at the Pack's rarity price makes the magnesite route to magnesia far dearer than ash) and potassium ferrocyanide and rock salt at the Pack's values (the Prussian blue test, #63: its recipe then costs 61,168 a run, which a dust's 9 tiny dusts can't carry without rounding). The Pack prices these itself in config/ProjectE/custom_emc.json.",
   "values": {
     "before": [
       {
@@ -81,6 +81,16 @@
         "type": "projecte:item",
         "id": "gtceu:potash_dust",
         "emc_value": 96
+      },
+      {
+        "type": "projecte:item",
+        "id": "gtceu:ash_dust",
+        "emc_value": 16
+      },
+      {
+        "type": "projecte:item",
+        "id": "gtceu:magnesite_dust",
+        "emc_value": 8192
       },
       {
         "type": "projecte:item",

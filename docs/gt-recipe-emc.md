@@ -8,7 +8,10 @@ vocabulary and pricing decisions live in the pack repo (`GLOSSARY.md`, `docs/poc
 - **Inputs:** the consumed items and fluids, at their expected amount (a chanced input at its chance). Non-consumed
   inputs (programmed circuits, molds, lenses, catalysts) are left out. An item that is both input and output is netted.
 - **Outputs:** every item and fluid output, chanced ones at their expected amount. Fluids are valued per 1000 mB from
-  `fluid_emc` values, never from buckets; free fluids (listed at 0, and unlisted water) are left out.
+  `fluid_emc` values, never from buckets; free fluids (listed at 0, and unlisted water) are left out. An output stack
+  carrying data components (a turbine rotor's material and durability) is valued as that exact stack, and since
+  v0.11.0 (#63) its plain item is worth its cheapest such stack: ProjectE falls back to the plain item for any other
+  stack (a rotor worn by one tick, scaled by durability), which a pin on it had made worth far more than a cheap rotor.
 - **Every GT recipe type**, recycling and decomposition included. Skipped: recipes with no consumed input, ranged
   ("int provider") amounts, fluid-container ingredients, outputs matching several items or fluids, and per-tick
   contents.
@@ -83,7 +86,9 @@ its own conversion costing its share of the inputs. The shares are found before 
    real route (sodium hydroxide 165 to 144, Prussian blue 61,168 to 61,164), or about 8 under 36 (soda ash 34 to 8).
    So the mapper (`ReversePacking`, run first at the highest priority) wraps ProjectE's other EMC mappers and leaves
    out every conversion crafting 4 `small_<m>_dust` or 9 `tiny_<m>_dust` into `<m>_dust`, and its own GT packer
-   recipes doing the same. Small and tiny dusts are then a quarter and a ninth of their dust, rounded down; crafting
+   recipes doing the same; since v0.11.0 also a GT material's small or tiny dust into its dust when that dust is a
+   vanilla item (GT's material forms: 9 `tiny_blaze_dust` into blaze powder, gunpowder, sugar), which had walked blaze
+   powder from 192 to 180 and gunpowder, once unpinned, from 33 to 8. Small and tiny dusts are then a quarter and a ninth of their dust, rounded down; crafting
    them back gains under 9 EMC per dust, accepted as rounding. Where that crafting is the only way to make the dust
    (U-235, whose tiny dusts enrichment makes), the seed finds the dust unvalued while its small or tiny dust has a value,
    and the conversions are put back.
@@ -111,7 +116,8 @@ its own conversion costing its share of the inputs. The shares are found before 
    it walks the loop down (hypochlorous acid, made from chlorine, electrolysed into chlorine and listed hydrogen,
    pulled chlorine to 0; #63). Electrolysing lithium chloride lowers the lithium priced far above it, not its chlorine.
    Weights use an output's value before packing's rounding (soda ash rounded from 33 to 8 through its tiny dusts).
-   In any other gaining recipe whose first output is guaranteed (not recycling), two kinds of output are lowered, becoming its own:
+   In any other gaining recipe whose first output is guaranteed (not recycling), or (v0.11.0, #63) that has only
+   chanced outputs and is neither recycling nor decomposition, two kinds of output are lowered, becoming its own:
    - outputs valued by a GT tool craft (#69): an instant craft ignores the byproducts a machine makes, so the machine's
      price is the fair one;
    - outputs worth more on their own than the recipe's whole cost (#83), and then (#63) the next most valuable ones,
@@ -126,6 +132,8 @@ its own conversion costing its share of the inputs. The shares are found before 
      (88,800) was worth more than the tower's whole cost (83,355), but the other outputs were still worth more than
      it, so until #63 nothing was lowered and the tower gained about 145,000 EMC a run. Now tritium and deuterium both
      become its own and share what the rest leave of the cost (GameTest prices: 1,187 and 209 per bucket).
+     Centrifuging ash (#63) has only chanced outputs; its 15% of magnesia was worth 20,441 a dust in the Pack (from
+     magnesite, at its rarity price) against the recipe's 95, so it gained about 3,000 a run until magnesia became its own.
 
    The rest is left as #52 had it (its first output takes the whole cost when it is that output's route): lowering
    byproducts valued by other recipes carries through to everything made from them. In the GameTest prices, lowering
