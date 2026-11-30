@@ -156,10 +156,13 @@ its own conversion costing its share of the inputs. The shares are found before 
    Each pass re-checks every decomposition, so one that only starts gaining once its inputs fall is split too.
    Outputs pinned at a fixed value (custom EMC values, ProjectE's defaults and the tags they pin, listed fluids) can't
    be lowered: they take their value first, and when they alone are worth more than the inputs nothing is lowered
-   (only re-pricing fixes that). Nor can an output that a recipe making the decomposition's input consumes, when that
-   input is itself priced by recipes: the decomposition undoes that recipe, and lowering it walks the loop down
+   (only re-pricing fixes that). Nor can an output that the recipe pricing the decomposition's input consumes, when
+   that input is itself priced by recipes: the decomposition undoes that recipe, and lowering it walks the loop down
    (hypochlorous acid, made from chlorine, electrolysed into chlorine and hydrogen, pulled chlorine to 0; hydrochloric
-   acid). A pinned input can't walk down, so electrolysing pinned silicon dioxide or salt does lower silicon, oxygen
+   acid). Only a recipe making the input for about its price (its cost less its other outputs, per unit, within 5% of
+   the input's value) counts (v0.13.1, #63): ammonia is priced from fermented biomass, far below its synthesis from
+   nitrogen and hydrogen, so electrolysing it is a real cheaper route to them and shares its cost by amount (in the
+   Pack it gained 19 a run, as nitrogen and hydrogen were credited at their air separation and electrolysis values). A pinned input can't walk down, so electrolysing pinned silicon dioxide or salt does lower silicon, oxygen
    and sodium (in the Pack, sodium 354 to 65 and silicon 127 to 16). Until v0.12.0 such a decomposition lowered the
    largest outputs in proportion to their values, never one with a main route, so biotite, basalt, potassium
    feldspar, salt and clay electrolysis gained up to 2,144 a run in the Pack.

@@ -560,6 +560,39 @@ public class GtRecipeEmcGameTests {
     }
 
     /**
+     * A decomposition only leaves alone what the recipe pricing its input consumes (VexedPanda/Mc-incremental#63,
+     * ADR-0010). Ammonia is made from nitrogen and hydrogen, but distilling fermented biomass (listed cheap in the test
+     * fluids, as the Pack's is) makes it for far less, so electrolysing it back into 1000 mB of nitrogen and 3000 mB of
+     * hydrogen is a real cheaper route to them: it shares its cost by amount instead of gaining, and nitrogen and
+     * hydrogen stay above 0. Until v0.13.1 any recipe making ammonia from them locked both at their own routes'
+     * values, so it gained (19 a run in the Pack).
+     */
+    @GameTest(template = GameTests.EMPTY_TEMPLATE, timeoutTicks = 600)
+    public static void electrolysingAmmoniaMakesNoEmc(GameTestHelper helper) {
+        GameTests.rebuildEmcMap(helper);
+        helper.succeedWhen(() -> {
+            GameTests.assertEmcMapBuilt(helper);
+            long ammonia = moltenValue(helper, "gtceu:ammonia");
+            long nitrogen = moltenValue(helper, "gtceu:nitrogen");
+            long hydrogen = moltenValue(helper, "gtceu:hydrogen");
+            String synthesis = "gtceu:chemical_reactor/ammonia_from_elements";
+            double fromElements = nitrogen + 3 * hydrogen + euAndTime(gtRecipe(helper, synthesis));
+            String id = "gtceu:electrolyzer/decomposition_electrolyzing_ammonia";
+            double[] sides = sides(helper, ResourceLocation.parse(id));
+            double cost = sides[0] + euAndTime(gtRecipe(helper, id));
+            McIncrementalPrestige.LOGGER.info("GT recipe EMC: ammonia {}, nitrogen {}, hydrogen {} per 1000 mB; {} costs {} "
+                    + "and makes {}; {} costs {}", ammonia, nitrogen, hydrogen, id, String.format("%.1f", cost),
+                    String.format("%.1f", sides[1]), synthesis, String.format("%.1f", fromElements));
+            helper.assertTrue(ammonia < fromElements, "Ammonia should be priced below its synthesis from nitrogen and "
+                    + "hydrogen (" + String.format("%.1f", fromElements) + ") for this test to mean anything, got " + ammonia);
+            helper.assertTrue(nitrogen > 0 && hydrogen > 0, "Nitrogen and hydrogen should be valued, got " + nitrogen
+                    + " and " + hydrogen);
+            helper.assertTrue(sides[1] <= cost + rounding(cost), id + " should make no more EMC than it costs ("
+                    + String.format("%.1f", cost) + "), made " + String.format("%.1f", sides[1]));
+        });
+    }
+
+    /**
      * Breaking a raw material down into its elements makes no EMC (VexedPanda/Mc-incremental#63, ADR-0010): the
      * decomposition is a real route to its elements, held as a whole, so when its outputs at their other routes' values
      * are worth more than its cost they share it by amount instead. Salt and silicon dioxide are pinned; potassium
