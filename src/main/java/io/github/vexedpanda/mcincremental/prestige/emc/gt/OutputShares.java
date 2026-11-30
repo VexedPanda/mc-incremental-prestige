@@ -4,6 +4,7 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
@@ -100,6 +101,22 @@ final class OutputShares {
     private final double[][] seededShare;
     private RecordingCollector provisional;
     /**
+     * Recipes making some of a distillation tower's fractions alone, voiding the rest ({@link GtRecipeEmcMapper.Recipes#voiding}):
+     * left out while the seed is made ({@link #seeding}), so they don't give a fraction the whole feed's value there.
+     */
+    private BitSet voiding = new BitSet();
+    private boolean seeding;
+    /** True only while {@link #seedUnvalued} runs: an output with a main route is then never seeded from a byproduct. */
+    private boolean seedingUnvalued;
+    /**
+     * Outputs with a main route (VexedPanda/Mc-incremental#63, design call 1A): the first output of a recipe that gives
+     * it its whole cost ({@link Split#primary}). Only such a route sets their price: elsewhere they are byproducts
+     * credited at their value, never given what's left of a cost, and a decomposition never lowers them.
+     */
+    private Set<NormalizedSimpleStack> primary = Set.of();
+    /** Outputs with no first-output main route that the seed valued by amount as a main route's byproduct. */
+    private final Set<NormalizedSimpleStack> coProducts = new HashSet<>();
+    /**
      * Reverse packing conversions ({@link ReversePacking}) put back because they are the only way to make their dust:
      * U-235 dust is made only from its tiny dusts, which enrichment makes. Added to the real mapping as well.
      */
@@ -139,6 +156,54 @@ final class OutputShares {
         return count;
     }
 
+    /**
+     * The outputs with a main route ({@link #primary}). A recipe making tower fractions alone is no main route, nor is
+     * packing or unpacking ({@link Packing}: a dust unpacked into tiny dusts doesn't own the tiny dust's price, so
+     * enrichment's tiny uranium 235 still values it), and nor is one going through the output's own products: one of its inputs is made only by recipes consuming the output
+     * (magnesium from magnesium chloride, which only the titanium blast furnace makes from magnesium), as R1 ignores such
+     * routes in the Pack's pricing. An element whose only routes are its minerals' decompositions keeps those as its
+     * price.
+     */
+    private Set<NormalizedSimpleStack> primaryOutputs() {
+        Set<NormalizedSimpleStack> outputs = new HashSet<>();
+        for (int r = 0; r < recipes.splits.size(); r++) {
+            Split split = recipes.splits.get(r);
+            if (split.primary() && !voiding.get(r) && !throughOwnProducts(split)
+                    && !packing.isPacking(split, recipes.euAndTime)) {
+                outputs.add(split.outputs().get(0));
+            }
+        }
+        return outputs;
+    }
+
+    /** Whether one of the recipe's inputs is made only by GT recipes that consume its first output. */
+    private boolean throughOwnProducts(Split split) {
+        makers();
+        NormalizedSimpleStack output = split.outputs().get(0);
+        for (NormalizedSimpleStack input : split.inputs().keySet()) {
+            List<Split> made = makers.getOrDefault(input, List.of());
+            if (!made.isEmpty() && made.stream().allMatch(maker -> maker.inputs().containsKey(output))) return true;
+        }
+        return false;
+    }
+
+    /**
+     * Whether output k of recipe r has a main route elsewhere: it is a byproduct here, credited at its value. An output
+     * with no first-output main route that main routes make alongside their main product (oxygen from air separation,
+     * water electrolysis) has those as its main routes ({@link #coProducts}), once the seed has valued it there.
+     */
+    private boolean byproductWithMainRoute(int r, int k) {
+        Split split = recipes.splits.get(r);
+        if (k == 0 && split.primary()) return false;
+        NormalizedSimpleStack output = split.outputs().get(k);
+        if (primary.contains(output)) return true;
+        return coProducts.contains(output) && !(mainRoute(split) && seeded[r] != null && seeded[r][k] > 0);
+    }
+
+    private static boolean mainRoute(Split split) {
+        return split.primary() && !split.tower();
+    }
+
     /** Finds the shares; when ProjectE's other mappers can't be read, every recipe keeps the #52 conversion. */
     static OutputShares find(GtRecipeEmcMapper self, GtRecipeEmcMapper.Recipes recipes, ReloadableServerResources serverResources,
             RegistryAccess registryAccess, ResourceManager resourceManager) {
@@ -159,9 +224,13 @@ final class OutputShares {
         try {
             result.pinned = recipes.pinned(others);
             result.packing = new Packing(others, recipes);
+            result.voiding = recipes.voiding();
+            result.primary = result.primaryOutputs();
+            result.seeding = true;
             Map<NormalizedSimpleStack, Double> seed = result.seedUnvalued(others, registryAccess,
                     result.generateValues(others, registryAccess));
             result.plan(others, seed);
+            result.seeding = false;
             double moved = 1;
             while (passes < MAX_PASSES && (passes < PASSES || moved > SETTLED)) {
                 moved = result.refresh(result.generateValues(others, registryAccess));
@@ -172,8 +241,10 @@ final class OutputShares {
         }
         McIncrementalPrestige.LOGGER.info("GT recipe EMC mapper: found output shares in {} ms and {} passes ({} recipes "
                 + "split by share, {} with fixed values, {} keep the first-output conversion; {} first outputs valued lower "
-                + "only through packing)", (System.nanoTime() - start) / 1_000_000, passes, result.count(Kind.SPLIT),
-                result.count(Kind.FIXED), result.count(Kind.SEED), result.packingIgnored);
+                + "only through packing; {} recipes making tower fractions alone left out of the seed; {} outputs with a "
+                + "main route)", (System.nanoTime() - start) / 1_000_000, passes, result.count(Kind.SPLIT),
+                result.count(Kind.FIXED), result.count(Kind.SEED), result.packingIgnored, result.voiding.cardinality(),
+                result.primary.size());
         return result;
     }
 
@@ -185,6 +256,9 @@ final class OutputShares {
         List<Split> splits = recipes.splits;
         for (int r = 0; r < splits.size(); r++) {
             Split split = splits.get(r);
+            // While the seed is made, neither a recipe making tower fractions alone nor a generator (whose product is its
+            // EU: a plasma generator would value oxygen at oxygen plasma's price) values an output.
+            if (seeding && (voiding.get(r) || split.generator())) continue;
             boolean firstOnly = kinds[r] == Kind.SEED || (kinds[r] == Kind.FIXED && values[r] == null);
             // The #52 conversion: the recipe's whole cost to its first output (never for recycling and decomposition).
             // A split recipe keeps it too when its first output is valued elsewhere (it then only matters if that other
@@ -259,6 +333,12 @@ final class OutputShares {
     private void findOwn(int r, Map<NormalizedSimpleStack, Double> values, double cost) {
         Split split = recipes.splits.get(r);
         if (own[r] == null) own[r] = new boolean[split.outputs().size()];
+        if (split.tower()) {
+            // A distillation tower values all its fractions, by amount (#63 design call 2A); refreshTower() keeps those
+            // another route makes for less at that route's value.
+            for (int k = 0; k < own[r].length; k++) own[r][k] = !pinned.contains(split.outputs().get(k));
+            return;
+        }
         double ownValue = floorValue(cost / split.amounts().get(0).doubleValue());
         boolean valuesFirst = valuedHere(split.outputs().get(0), ownValue, values, 1e-9);
         for (int k = 0; k < own[r].length; k++) {
@@ -268,9 +348,19 @@ final class OutputShares {
                             floorValue(seeded[r][k] / split.amounts().get(k).doubleValue()), values, 1e-3));
             own[r][k] = !pinned.contains(output) && here;
         }
+        // The main route owns the price (#63 design call 1A): an output with a main route elsewhere is only this
+        // recipe's when nothing values it yet, and never while the seed is made, so no remainder seeds it.
+        for (int k = 0; k < own[r].length; k++) {
+            if (own[r][k] && byproductWithMainRoute(r, k)
+                    && (seedingUnvalued || values.containsKey(split.outputs().get(k)))) {
+                own[r][k] = false;
+            }
+        }
         ownToolCrafted(split, own[r], values, cost);
+        if (split.primary()) ownMainProduct(split, own[r], values, cost);
         // A recipe with only chanced outputs too (#63): centrifuging ash makes its 15% magnesia for far less than
-        // the magnesite route values it, so its magnesia is its own.
+        // the magnesite route values it, so its magnesia is its own. Also an output with a main route elsewhere: a
+        // recipe making it for less than its own whole cost is a cheaper real route (pyrolysing logs for creosote).
         if (split.first() || split.chancedOnly()) ownLargest(split, own[r], values, cost);
     }
 
@@ -295,14 +385,17 @@ final class OutputShares {
     /** Recipes by what they make. */
     private Map<NormalizedSimpleStack, List<Split>> makers;
 
+    private void makers() {
+        if (makers != null) return;
+        makers = new HashMap<>();
+        for (Split other : recipes.splits) {
+            for (NormalizedSimpleStack output : other.outputs()) makers.computeIfAbsent(output, x -> new ArrayList<>()).add(other);
+        }
+    }
+
     /** What the recipes making any of this recipe's inputs consume. */
     private Set<NormalizedSimpleStack> ingredientsOfMakers(Split split) {
-        if (makers == null) {
-            makers = new HashMap<>();
-            for (Split other : recipes.splits) {
-                for (NormalizedSimpleStack output : other.outputs()) makers.computeIfAbsent(output, x -> new ArrayList<>()).add(other);
-            }
-        }
+        makers();
         Set<NormalizedSimpleStack> ingredients = new HashSet<>();
         for (NormalizedSimpleStack input : split.inputs().keySet()) {
             for (Split maker : makers.getOrDefault(input, List.of())) ingredients.addAll(maker.inputs().keySet());
@@ -340,23 +433,27 @@ final class OutputShares {
             Map<NormalizedSimpleStack, Double> seed) {
         List<Split> splits = recipes.splits;
         provisional = new RecordingCollector();
+        seedingUnvalued = true;
         boolean strict = true;
         for (int round = 0; round < SEED_ROUNDS; round++) {
             List<Object[]> rows = new ArrayList<>();
             for (int r = 0; r < splits.size(); r++) {
                 Split split = splits.get(r);
+                if (voiding.get(r)) continue;
                 double cost = cost(split, seed);
                 if (!(cost > 0)) continue;
                 int n = split.outputs().size();
                 boolean missing = false;
                 for (int k = 0; k < n; k++) {
                     NormalizedSimpleStack output = split.outputs().get(k);
-                    missing |= !seed.containsKey(output) && !pinned.contains(output) && (seeded[r] == null || seeded[r][k] == 0);
+                    missing |= !seed.containsKey(output) && !pinned.contains(output) && !byproductWithMainRoute(r, k)
+                            && (seeded[r] == null || seeded[r][k] == 0);
                 }
                 if (!missing) continue;
                 findOwn(r, seed, cost);
-                if (strict) {
-                    // First only recipes that leave one output to value: it takes all that's left of the cost.
+                if (strict && !(split.primary() && !split.tower())) {
+                    // First only recipes that leave one output to value: it takes all that's left of the cost. A main
+                    // route's byproducts are valued by amount (below), which is no guess.
                     int owned = 0;
                     for (int k = 0; k < n; k++) if (own[r][k]) owned++;
                     if (owned != 1) continue;
@@ -385,16 +482,52 @@ final class OutputShares {
                     weight[k] = split.amounts().get(k).doubleValue() * (value != null ? weighValue(split.outputs().get(k), seed) : perUnit);
                     total += weight[k];
                 }
+                if (split.primary() && !split.tower()) {
+                    // A byproduct of a main route that has no main route of its own (oxygen from air separation) takes
+                    // its part of the cost by amount alongside the main product, whether or not this recipe values the
+                    // main product (#63 design call 1A): never what's left once the main product is paid elsewhere.
+                    java.util.Arrays.fill(weight, 0);
+                    total = split.amounts().get(0).doubleValue();
+                    rest = cost;
+                    for (int k = 1; k < n; k++) {
+                        Double value = seed.get(split.outputs().get(k));
+                        if (!own[r][k]) {
+                            if (value != null) rest -= split.amounts().get(k).doubleValue() * value;
+                            continue;
+                        }
+                        weight[k] = split.amounts().get(k).doubleValue();
+                        total += weight[k];
+                    }
+                    if (rest <= cost * 1e-9) continue;
+                }
                 for (int k = 0; k < n; k++) {
                     NormalizedSimpleStack output = split.outputs().get(k);
                     if (!own[r][k] || seed.containsKey(output) || weight[k] <= 0) continue;
-                    if (seeded[r] == null) seeded[r] = new double[n];
-                    if (seeded[r][k] > 0) continue;
-                    seeded[r][k] = rest * weight[k] / total;
-                    if (seededShare[r] == null) seededShare[r] = new double[n];
-                    seededShare[r][k] = seeded[r][k] / cost;
-                    rows.add(new Object[] {split, k, seeded[r][k]});
+                    if (seeded[r] != null && seeded[r][k] > 0) continue;
+                    rows.add(new Object[] {split, k, rest * weight[k] / total, r, cost});
                 }
+            }
+            // A main route seeds its byproducts before any decomposition or remainder does (#63 design call 1A): those
+            // find the output valued in the next round. Oxygen takes air separation's part by amount, not what an
+            // electrolysis of a pinned mineral leaves once its elements are paid.
+            Set<NormalizedSimpleStack> byMainRoutes = new HashSet<>();
+            for (Object[] row : rows) {
+                Split split = (Split) row[0];
+                if (mainRoute(split)) byMainRoutes.add(split.outputs().get((int) row[1]));
+            }
+            rows.removeIf(row -> {
+                Split split = (Split) row[0];
+                return !mainRoute(split) && byMainRoutes.contains(split.outputs().get((int) row[1]));
+            });
+            for (Object[] row : rows) {
+                int r = (int) row[3];
+                int k = (int) row[1];
+                int n = ((Split) row[0]).outputs().size();
+                if (seeded[r] == null) seeded[r] = new double[n];
+                seeded[r][k] = (double) row[2];
+                if (mainRoute((Split) row[0])) coProducts.add(((Split) row[0]).outputs().get(k));
+                if (seededShare[r] == null) seededShare[r] = new double[n];
+                seededShare[r][k] = seeded[r][k] / (double) row[4];
             }
             if (rows.isEmpty()) {
                 // Nothing else values a dust whose small or tiny dust has a value: packing is its only route.
@@ -417,6 +550,7 @@ final class OutputShares {
             seed = generateValues(others, registryAccess);
         }
         provisional = null;
+        seedingUnvalued = false;
         packingIgnored = 0;
         return seed;
     }
@@ -474,14 +608,16 @@ final class OutputShares {
         double perUnit = ownAmount > 0 ? ownValue / ownAmount : 1;
         weights[r] = new double[n];
         double total = 0;
+        boolean byAmount = split.tower() || byAmount(r, split);
         for (int k = 0; k < n; k++) {
             if (!own[r][k]) continue;
             Double value = prices.get(split.outputs().get(k));
-            weights[r][k] = split.amounts().get(k).doubleValue() * (value != null ? weighValue(split.outputs().get(k), prices) : perUnit);
+            weights[r][k] = split.amounts().get(k).doubleValue()
+                    * (byAmount ? 1 : value != null ? weighValue(split.outputs().get(k), prices) : perUnit);
             total += weights[r][k];
         }
         for (int k = 0; k < n; k++) weights[r][k] /= total;
-        if (loops == null || kept > NEAR * cost || leadsBack(loops, split, own[r])) {
+        if (loops == null || split.tower() || kept > NEAR * cost || leadsBack(loops, split, own[r])) {
             kinds[r] = Kind.FIXED;
             values[r] = fixedValues(r, rest, null);
         } else {
@@ -491,6 +627,20 @@ final class OutputShares {
                 if (own[r][k]) shares[r][k] = roundUp(rest / cost * weights[r][k]);
             }
         }
+    }
+
+    /**
+     * Whether a main route's own outputs share its cost by amount (#63 design call 1A): its main product and byproducts
+     * with no main route of their own, which the seed valued by amount ({@link #seedUnvalued}), and nothing it lowers
+     * from a value set elsewhere.
+     */
+    private boolean byAmount(int r, Split split) {
+        if (!split.primary()) return false;
+        for (int k = 1; k < own[r].length; k++) {
+            if (own[r][k] && primary.contains(split.outputs().get(k))) return false;
+            if (own[r][k] && (seeded[r] == null || seeded[r][k] <= 0)) return false;
+        }
+        return true;
     }
 
     /**
@@ -522,6 +672,28 @@ final class OutputShares {
         }
         if (craftedValue <= 0 || kept <= cost * (1 + 1e-9) || kept - craftedValue >= cost * (1 - 1e-9)) return;
         for (int k = 0; k < n; k++) own[k] |= crafted[k];
+    }
+
+    /**
+     * The main product takes the cost less its byproducts' credits (#63 design call 1A): a main route whose outputs at
+     * their values elsewhere are worth more than its inputs values its first output, even when another route values it
+     * for less than this recipe's whole cost: a gaining recipe then makes its main product for less than that other
+     * route. Pyrolysing coal blocks makes coke blocks (valued from coke gems) and creosote worth more than the coal and
+     * the oven's time, so the coke blocks take what the creosote leaves.
+     */
+    private void ownMainProduct(Split split, boolean[] own, Map<NormalizedSimpleStack, Double> values, double cost) {
+        NormalizedSimpleStack first = split.outputs().get(0);
+        if (own[0] || !(cost > 0) || pinned.contains(first) || !values.containsKey(first)) return;
+        double worth = 0;
+        double byproducts = 0;
+        for (int k = 0; k < own.length; k++) {
+            Double value = values.get(split.outputs().get(k));
+            if (value == null) continue;
+            double w = split.amounts().get(k).doubleValue() * value;
+            worth += w;
+            if (k > 0 && !own[k]) byproducts += w;
+        }
+        if (worth > cost * (1 + 1e-9) && byproducts < cost * (1 - 1e-9)) own[0] = true;
     }
 
     /**
@@ -602,7 +774,9 @@ final class OutputShares {
             Double value = seed.get(split.outputs().get(k));
             if (value == null) continue;
             worth[k] = split.amounts().get(k).doubleValue() * value;
-            if (pinned.contains(split.outputs().get(k))) {
+            // An output with a main route is paid at its value like a pinned one (#63 design call 1A): breaking a
+            // compound down never sets the price of what has a recipe of its own.
+            if (pinned.contains(split.outputs().get(k)) || byproductWithMainRoute(r, k)) {
                 pinnedValue += worth[k];
             } else {
                 lowerable.add(k);
@@ -617,7 +791,9 @@ final class OutputShares {
         rest = 0;
         for (int k : lowerable) rest += worth[k];
         for (int k = 0; k < n; k++) {
-            if (!pinned.contains(split.outputs().get(k)) && !lowerable.contains(k)) pinnedValue += worth[k];
+            if (!pinned.contains(split.outputs().get(k)) && !byproductWithMainRoute(r, k) && !lowerable.contains(k)) {
+                pinnedValue += worth[k];
+            }
         }
         // Largest first, until the outputs left at their value are worth less than the inputs (#63): electrolysing
         // lithium chloride lowers the lithium priced far above it, not the chlorine its other routes value.
@@ -661,6 +837,10 @@ final class OutputShares {
                 continue;
             }
             if (kinds[r] != Kind.FIXED) continue;
+            if (splits.get(r).tower()) {
+                moved = Math.max(moved, refreshTower(r, pass));
+                continue;
+            }
             Split split = splits.get(r);
             double cost = cost(split, pass);
             double kept = 0;
@@ -676,6 +856,76 @@ final class OutputShares {
             moved = Math.max(moved, moved(previous, values[r]));
         }
         return moved;
+    }
+
+    /**
+     * A distillation tower's fixed values from a pass (VexedPanda/Mc-incremental#63, design call 2A): every fraction
+     * costs the same per unit (1 item = 1000 mB), except those another route makes for less, which keep that route's
+     * value; the fractions together are worth the tower's inputs. A fraction is kept at its other route's value when
+     * that is below both this tower's own price for it last pass and the price per unit; the price per unit is then
+     * found again without it, until none is left to keep. Halfway from the previous values, as other fixed values.
+     */
+    private double refreshTower(int r, Map<NormalizedSimpleStack, Double> pass) {
+        Split split = recipes.splits.get(r);
+        double cost = cost(split, pass);
+        double[] previous = values[r];
+        if (!(cost > 0)) {
+            values[r] = null;
+            return moved(previous, null);
+        }
+        int n = split.outputs().size();
+        double[] amount = new double[n];
+        double[] elsewhere = new double[n];
+        boolean[] mine = new boolean[n];
+        for (int k = 0; k < n; k++) {
+            NormalizedSimpleStack output = split.outputs().get(k);
+            amount[k] = split.amounts().get(k).doubleValue();
+            Double value = pass.get(output);
+            if (pinned.contains(output)) {
+                elsewhere[k] = value == null ? 0 : value;
+                continue;
+            }
+            mine[k] = true;
+            if (own[r][k] && previous != null && previous[k] > 0) {
+                // The pass's value is this tower's own unless another route undercuts it.
+                double ours = floorValue(previous[k] / amount[k]);
+                elsewhere[k] = value != null && value < ours * (1 - 1e-6) ? value : Double.POSITIVE_INFINITY;
+            } else {
+                elsewhere[k] = value != null ? value : Double.POSITIVE_INFINITY;
+            }
+        }
+        double perUnit;
+        while (true) {
+            double kept = 0;
+            double owned = 0;
+            for (int k = 0; k < n; k++) {
+                if (mine[k]) owned += amount[k];
+                else kept += amount[k] * elsewhere[k];
+            }
+            perUnit = owned > 0 ? (cost - kept) / owned : 0;
+            if (!(perUnit > 0)) break;
+            boolean changed = false;
+            for (int k = 0; k < n; k++) {
+                if (mine[k] && elsewhere[k] < perUnit * (1 - 1e-6)) {
+                    mine[k] = false;
+                    changed = true;
+                }
+            }
+            if (!changed) break;
+        }
+        if (!(perUnit > 0)) {
+            values[r] = null;
+            return moved(previous, null);
+        }
+        double[] next = new double[n];
+        for (int k = 0; k < n; k++) {
+            if (!mine[k]) continue;
+            next[k] = perUnit * amount[k];
+            if (previous != null && previous[k] > 0) next[k] = (next[k] + previous[k]) / 2;
+        }
+        own[r] = mine;
+        values[r] = next;
+        return moved(previous, next);
     }
 
     /** How far a recipe's fixed values moved, relative to their total (to at least 1 EMC: {@code 1 / SETTLED}). */

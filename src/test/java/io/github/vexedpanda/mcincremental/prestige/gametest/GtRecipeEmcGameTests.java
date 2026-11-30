@@ -212,8 +212,8 @@ public class GtRecipeEmcGameTests {
 
     /**
      * Distilling liquid ender air makes deuterium and tritium for less than the centrifuge chain values them
-     * (VexedPanda/Mc-incremental#63, "2a"): neither alone takes up the gain, but together they do, so the tower (largest
-     * first) sets both their values and its outputs are worth no more than its inputs plus its EU and time. Also logs
+     * (VexedPanda/Mc-incremental#63, "2a"): the tower sets both their values (since v0.12.0 by amount, as every tower
+     * prices its fractions) and its outputs are worth no more than its inputs plus its EU and time. Also logs
      * the values the rule can lower, to compare against a run before it.
      */
     @GameTest(template = GameTests.EMPTY_TEMPLATE, timeoutTicks = 600)
@@ -470,6 +470,127 @@ public class GtRecipeEmcGameTests {
             helper.assertTrue(magnesia > 0, "Magnesia should have EMC, got " + magnesia);
             helper.assertTrue(sides[1] <= cost + rounding(cost), id + " should make no more EMC than it costs ("
                     + String.format("%.1f", cost) + "), made " + String.format("%.1f", sides[1]));
+        });
+    }
+
+    /**
+     * A recipe consuming no material is mapped at its EU and machine time (VexedPanda/Mc-incremental#63): the gas
+     * collector makes 10,000 mB of air from nothing at LV, so air is worth that recipe's EU and time per 1000 mB (about
+     * 6 EMC), not 0 and not the old lava anchor (64).
+     */
+    @GameTest(template = GameTests.EMPTY_TEMPLATE, timeoutTicks = 600)
+    public static void airIsWorthTheGasCollectorsEuAndTime(GameTestHelper helper) {
+        GameTests.rebuildEmcMap(helper);
+        helper.succeedWhen(() -> {
+            GameTests.assertEmcMapBuilt(helper);
+            double perBucket = euAndTime(gtRecipe(helper, "gtceu:gas_collector/air")) / 10;
+            long air = moltenValue(helper, "gtceu:air");
+            McIncrementalPrestige.LOGGER.info("GT recipe EMC: air {} per 1000 mB, gas collector {} per 1000 mB", air,
+                    String.format("%.2f", perBucket));
+            helper.assertTrue(perBucket > 5 && perBucket < 7, "The gas collector's EU and time should be about 6 EMC per "
+                    + "1000 mB of air, got " + String.format("%.2f", perBucket));
+            helper.assertTrue(air == (long) Math.floor(perBucket), "Air should be worth the gas collector's EU and time ("
+                    + String.format("%.2f", perBucket) + " per 1000 mB), got " + air);
+        });
+    }
+
+    /**
+     * The main route owns the price (VexedPanda/Mc-incremental#63, design call 1A). Hydrogen's main routes make it as
+     * their first output: water electrolysis (its EU and time less the oxygen, per 1000 mB) and reforming methane with
+     * water (the methane, EU and time less the carbon dioxide, over 8000 mB), the cheaper here; hydrogen is worth the
+     * cheaper of those (other main routes may only undercut it a little), not what an electrolysis of a compound leaves
+     * (calcium hydroxide's left it 0.07). Oxygen has no main route of its own (only a generator makes it first): air
+     * separation gives it its part of the cost by amount alongside nitrogen, so both are about the same per 1000 mB.
+     */
+    @GameTest(template = GameTests.EMPTY_TEMPLATE, timeoutTicks = 600)
+    public static void hydrogenAndOxygenAreValuedFromTheirMainRoutes(GameTestHelper helper) {
+        GameTests.rebuildEmcMap(helper);
+        helper.succeedWhen(() -> {
+            GameTests.assertEmcMapBuilt(helper);
+            long hydrogen = moltenValue(helper, "gtceu:hydrogen");
+            long oxygen = moltenValue(helper, "gtceu:oxygen");
+            long nitrogen = moltenValue(helper, "gtceu:nitrogen");
+            long air = moltenValue(helper, "gtceu:air");
+            double electrolysis = (euAndTime(gtRecipe(helper, "gtceu:electrolyzer/water_electrolysis")) - oxygen) / 2;
+            double reforming = (moltenValue(helper, "gtceu:methane") - moltenValue(helper, "gtceu:carbon_dioxide")
+                    + euAndTime(gtRecipe(helper, "gtceu:chemical_reactor/carbon_dioxide_from_methane"))) / 8;
+            double mainRoute = Math.min(electrolysis, reforming);
+            double separation = (10 * air + euAndTime(gtRecipe(helper, "gtceu:centrifuge/air_separation"))) / 4.9;
+            McIncrementalPrestige.LOGGER.info("GT recipe EMC: hydrogen {}, oxygen {}, nitrogen {}, air {} per 1000 mB; water "
+                    + "electrolysis gives hydrogen {}, reforming methane {}, air separation {} per 1000 mB", hydrogen, oxygen,
+                    nitrogen, air, String.format("%.1f", electrolysis), String.format("%.1f", reforming),
+                    String.format("%.1f", separation));
+            helper.assertTrue(hydrogen <= mainRoute + 1 && hydrogen >= mainRoute * 0.8, "Hydrogen should be worth its "
+                    + "cheaper main route (water electrolysis " + String.format("%.1f", electrolysis) + ", reforming methane "
+                    + String.format("%.1f", reforming) + "), not a byproduct's remainder; got " + hydrogen);
+            helper.assertTrue(oxygen >= separation / 2 && oxygen <= separation + 1, "Oxygen should be worth about its "
+                    + "part of air separation by amount (" + String.format("%.1f", separation) + "), got " + oxygen);
+            helper.assertTrue(nitrogen <= separation + 1 && nitrogen >= separation / 2, "Nitrogen should be worth about "
+                    + "air separation by amount (" + String.format("%.1f", separation) + "), got " + nitrogen);
+        });
+    }
+
+    /**
+     * A compound costs at least its elements, so breaking it down only loses time (VexedPanda/Mc-incremental#63, design
+     * call 1A): electrolysing hydrochloric acid back into hydrogen and chlorine, or chloroform, makes no EMC.
+     */
+    @GameTest(template = GameTests.EMPTY_TEMPLATE, timeoutTicks = 600)
+    public static void electrolysingHydrochloricAcidMakesNoEmc(GameTestHelper helper) {
+        GameTests.rebuildEmcMap(helper);
+        helper.succeedWhen(() -> {
+            GameTests.assertEmcMapBuilt(helper);
+            for (String id : new String[] {"gtceu:electrolyzer/decomposition_electrolyzing_hydrochloric_acid",
+                    "gtceu:electrolyzer/decomposition_electrolyzing_chloroform"}) {
+                double[] sides = sides(helper, ResourceLocation.parse(id));
+                double cost = sides[0] + euAndTime(gtRecipe(helper, id));
+                McIncrementalPrestige.LOGGER.info("GT recipe EMC: {} costs {} and makes {}", id, String.format("%.1f", cost),
+                        String.format("%.1f", sides[1]));
+                helper.assertTrue(sides[1] <= cost + rounding(cost), id + " should make no more EMC than it costs ("
+                        + String.format("%.1f", cost) + "), made " + String.format("%.1f", sides[1]));
+            }
+        });
+    }
+
+    /**
+     * A distillation tower prices its fractions by amount (VexedPanda/Mc-incremental#63, design call 2A): every
+     * fraction costs the same per 1000 mB, except one another route makes for less, which keeps that value; together
+     * they are worth the tower's inputs. Distilling oil (listed at 256 per 1000 mB here) into four sulfuric fractions:
+     * each is worth the price per unit or less, at least two are at it, and the tower makes no EMC. The single-fraction
+     * distilleries at the tower's ratio no longer give each fraction the whole feed's value.
+     */
+    @GameTest(template = GameTests.EMPTY_TEMPLATE, timeoutTicks = 600)
+    public static void aDistillationTowerPricesItsFractionsPerUnit(GameTestHelper helper) {
+        GameTests.rebuildEmcMap(helper);
+        helper.succeedWhen(() -> {
+            GameTests.assertEmcMapBuilt(helper);
+            String id = "gtceu:distillation_tower/distill_oil";
+            GTRecipe recipe = gtRecipe(helper, id);
+            double[] sides = sides(helper, ResourceLocation.parse(id));
+            double cost = sides[0] + euAndTime(recipe);
+            double amount = 0;
+            List<long[]> fractions = new ArrayList<>();
+            StringBuilder values = new StringBuilder();
+            for (Content content : recipe.outputs.getOrDefault(FluidRecipeCapability.CAP, List.of())) {
+                SizedFluidIngredient sized = FluidRecipeCapability.CAP.of(content.content());
+                Fluid fluid = sized.getFluids()[0].getFluid();
+                long value = FluidEmc.valuePerBucket(fluid);
+                amount += sized.amount() / 1000.0;
+                fractions.add(new long[] {value, sized.amount()});
+                values.append(' ').append(BuiltInRegistries.FLUID.getKey(fluid)).append(' ').append(value);
+            }
+            double perUnit = cost / amount;
+            McIncrementalPrestige.LOGGER.info("GT recipe EMC: {} costs {} and makes {}; {} per 1000 mB if split by amount; "
+                    + "fractions:{}", id, String.format("%.1f", cost), String.format("%.1f", sides[1]),
+                    String.format("%.1f", perUnit), values);
+            helper.assertTrue(sides[1] <= cost + rounding(cost), id + " should make no more EMC than it costs ("
+                    + String.format("%.1f", cost) + "), made " + String.format("%.1f", sides[1]));
+            int atPrice = 0;
+            for (long[] fraction : fractions) {
+                helper.assertTrue(fraction[0] > 0, id + "'s fractions should all have EMC:" + values);
+                if (fraction[0] >= perUnit * 0.95) atPrice++;
+            }
+            helper.assertTrue(atPrice >= 2, "At least two of " + id + "'s fractions should cost the tower's price per "
+                    + "1000 mB (" + String.format("%.1f", perUnit) + " or more, when others are cheaper elsewhere):" + values);
         });
     }
 

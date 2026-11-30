@@ -158,6 +158,21 @@ final class Packing {
         return best;
     }
 
+    /**
+     * Whether a GT recipe only packs or unpacks one item into another (#63): one consumed item besides its EU and time,
+     * one output, and the reverse exists; or it unpacks a dust into its small or tiny dusts (whose packing back is left
+     * out of the mapping, {@link ReversePacking}).
+     */
+    boolean isPacking(Split split, Set<NormalizedSimpleStack> euAndTime) {
+        NormalizedSimpleStack in = singleInput(split, euAndTime);
+        if (in == null || split.outputs().size() != 1) return false;
+        NormalizedSimpleStack out = split.outputs().get(0);
+        if (isPacked(in, out)) return true;
+        BigFraction made = split.amounts().get(0);
+        return split.inputs().get(in).equals(BigFraction.ONE) && made.getDenominator().intValue() == 1
+                && ReversePacking.isReversePacking(1, in, out, made.longValue());
+    }
+
     private boolean isPacking(RecordingCollector.Row row) {
         if (row.ingredients().size() != 1 || row.outnumber() <= 0) return false;
         Object2IntMap.Entry<NormalizedSimpleStack> in = row.ingredients().object2IntEntrySet().iterator().next();
