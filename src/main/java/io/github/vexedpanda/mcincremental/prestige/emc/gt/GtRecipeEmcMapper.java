@@ -174,9 +174,11 @@ public class GtRecipeEmcMapper implements IEMCMapper<NormalizedSimpleStack, Long
      * (whether the first output may take the whole cost, as in #52) is false when no output is guaranteed, and for
      * GT's recycling (other than a material form change) and decomposition recipes: their outputs come from GT's
      * material bills, or undo the recipe that values them, so they only value outputs nothing else values.
+     * {@code chancedOnly}: a recipe with no guaranteed output that is neither recycling nor decomposition (centrifuging
+     * ash, sifting a sludge): it may still set the price of an output it makes for less ({@link OutputShares}).
      */
     record Split(ResourceLocation id, Map<NormalizedSimpleStack, BigFraction> inputs, List<NormalizedSimpleStack> outputs,
-            List<BigFraction> amounts, boolean first, boolean decomposition) {
+            List<BigFraction> amounts, boolean first, boolean decomposition, boolean chancedOnly) {
     }
 
     private enum Side {
@@ -251,9 +253,11 @@ public class GtRecipeEmcMapper implements IEMCMapper<NormalizedSimpleStack, Long
             addEuAndTime(recipe, in);
             boolean recycling = recipe.recipeCategory != null && recipe.recipeCategory.id.getPath().endsWith("_recycling");
             boolean decomposition = recipe.id != null && recipe.id.getPath().contains("decomposition_");
+            boolean anyGuaranteed = out.keySet().stream().anyMatch(guaranteed::contains);
             splits.add(new Split(recipe.id, in, List.copyOf(out.keySet()), List.copyOf(out.values()),
                     guaranteed.contains(out.keySet().iterator().next()) && !decomposition
-                            && (!recycling || isMaterialFormChange(recipe)), decomposition));
+                            && (!recycling || isMaterialFormChange(recipe)), decomposition,
+                    !anyGuaranteed && !decomposition && !recycling));
         }
 
         private static boolean isReversePacking(Map<NormalizedSimpleStack, BigFraction> in, Map<NormalizedSimpleStack, BigFraction> out) {
@@ -411,8 +415,21 @@ public class GtRecipeEmcMapper implements IEMCMapper<NormalizedSimpleStack, Long
 
         private NormalizedSimpleStack itemOutput(Ingredient ingredient) {
             ItemStack[] items = ingredient.getItems();
-            return items.length == 1 && !items[0].isEmpty() ? NSSItem.createItem(items[0]) : null;
+            if (items.length != 1 || items[0].isEmpty()) return null;
+            NormalizedSimpleStack node = NSSItem.createItem(items[0]);
+            if (!items[0].getComponentsPatch().isEmpty() && plainForms.add(node)) {
+                // ProjectE values the exact stack (a turbine rotor's material and durability), and falls back to the
+                // plain item for anything else, such as the same rotor once worn: the plain item is worth its cheapest
+                // such stack, as a group is worth its cheapest member (VexedPanda/Mc-incremental#63).
+                Object2IntMap<NormalizedSimpleStack> one = new Object2IntOpenHashMap<>();
+                one.put(node, 1);
+                nodes.addConversion(1, NSSItem.createItem(items[0].getItem()), one);
+            }
+            return node;
         }
+
+        /** Outputs carrying data components whose plain item has been given a conversion from them. */
+        private final Set<NormalizedSimpleStack> plainForms = new HashSet<>();
 
         /** One item, or a group node worth its cheapest member (as ProjectE does for tag ingredients). */
         private NormalizedSimpleStack itemInput(Ingredient ingredient) {
@@ -509,6 +526,15 @@ public class GtRecipeEmcMapper implements IEMCMapper<NormalizedSimpleStack, Long
 
     private static BigInteger lcm(BigInteger a, BigInteger b) {
         return a.divide(a.gcd(b)).multiply(b);
+    }
+
+    /**
+     * Whether crafting {@code count} of {@code part} into one {@code dust} is reverse packing, which never sets the dust's
+     * price ({@link ReversePacking}); item ids. For GameTests.
+     */
+    public static boolean isReversePacking(String dust, String part, int count) {
+        return ReversePacking.isReversePacking(1, NSSItem.createItem(ResourceLocation.parse(dust)),
+                NSSItem.createItem(ResourceLocation.parse(part)), count);
     }
 
     /**

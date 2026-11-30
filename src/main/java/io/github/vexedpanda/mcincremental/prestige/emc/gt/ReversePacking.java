@@ -3,6 +3,9 @@ package io.github.vexedpanda.mcincremental.prestige.emc.gt;
 import java.lang.reflect.Field;
 import java.util.List;
 
+import com.gregtechceu.gtceu.api.data.chemical.ChemicalHelper;
+import com.gregtechceu.gtceu.api.data.chemical.material.stack.MaterialEntry;
+
 import io.github.vexedpanda.mcincremental.prestige.McIncrementalPrestige;
 import it.unimi.dsi.fastutil.objects.Object2IntMap;
 import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
@@ -14,6 +17,7 @@ import moze_intel.projecte.api.nss.NSSItem;
 import moze_intel.projecte.api.nss.NormalizedSimpleStack;
 import moze_intel.projecte.emc.EMCMappingHandler;
 import net.minecraft.core.HolderLookup;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.ReloadableServerResources;
 import net.minecraft.core.RegistryAccess;
@@ -30,7 +34,8 @@ import net.neoforged.neoforge.common.ModConfigSpec;
  * fractions of it, rounded down. Crafting them back gains under 9 EMC per dust, accepted as rounding.
  *
  * <p>Recognised by name: one ingredient, {@code <ns>:small_<m>_dust} x 4 or {@code <ns>:tiny_<m>_dust} x 9, making one
- * {@code <ns>:<m>_dust} (GT's material forms).
+ * {@code <ns>:<m>_dust} (GT's material forms); or by GT's material forms, for a material whose dust is a vanilla item
+ * (9 {@code gtceu:tiny_blaze_dust} into {@code minecraft:blaze_powder}).
  */
 final class ReversePacking {
     private ReversePacking() {
@@ -41,10 +46,29 @@ final class ReversePacking {
         if (outnumber != 1 || (count != 4 && count != 9)) return false;
         ResourceLocation dust = itemId(output);
         ResourceLocation part = itemId(ingredient);
-        if (dust == null || part == null || !dust.getNamespace().equals(part.getNamespace()) || !dust.getPath().endsWith("_dust")) {
+        if (dust == null || part == null) return false;
+        if (dust.getNamespace().equals(part.getNamespace()) && dust.getPath().endsWith("_dust")
+                && part.getPath().equals((count == 4 ? "small_" : "tiny_") + dust.getPath())) {
+            return true;
+        }
+        return isMaterialDust(dust, part, count == 4 ? "small_dust" : "tiny_dust");
+    }
+
+    /**
+     * GT's material forms, for the dusts not named {@code <m>_dust}: vanilla items GT uses as a material's dust
+     * (blaze powder, gunpowder, sugar, bone meal, redstone, glowstone dust), whose small and tiny dusts are GT's
+     * ({@code gtceu:tiny_blaze_dust}).
+     */
+    private static boolean isMaterialDust(ResourceLocation dust, ResourceLocation part, String prefix) {
+        try {
+            MaterialEntry whole = ChemicalHelper.getMaterialEntry(BuiltInRegistries.ITEM.get(dust));
+            MaterialEntry piece = ChemicalHelper.getMaterialEntry(BuiltInRegistries.ITEM.get(part));
+            return whole != null && piece != null && whole.tagPrefix() != null && piece.tagPrefix() != null
+                    && "dust".equals(whole.tagPrefix().name()) && prefix.equals(piece.tagPrefix().name())
+                    && whole.material() != null && whole.material() == piece.material();
+        } catch (RuntimeException e) {
             return false;
         }
-        return part.getPath().equals((count == 4 ? "small_" : "tiny_") + dust.getPath());
     }
 
     static boolean isReversePacking(int outnumber, NormalizedSimpleStack output, Object2IntMap<NormalizedSimpleStack> ingredients) {

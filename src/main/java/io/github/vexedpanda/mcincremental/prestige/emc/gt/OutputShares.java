@@ -269,7 +269,9 @@ final class OutputShares {
             own[r][k] = !pinned.contains(output) && here;
         }
         ownToolCrafted(split, own[r], values, cost);
-        if (split.first()) ownLargest(split, own[r], values, cost);
+        // A recipe with only chanced outputs too (#63): centrifuging ash makes its 15% magnesia for far less than
+        // the magnesite route values it, so its magnesia is its own.
+        if (split.first() || split.chancedOnly()) ownLargest(split, own[r], values, cost);
     }
 
     /**
