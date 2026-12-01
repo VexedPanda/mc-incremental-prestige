@@ -87,8 +87,7 @@ public class BorderPlacementGameTests {
                     Direction.UP, new BlockPos(x0 + mid, y0, z0 + 1), false);
             helper.assertTrue(BorderPlacement.placement(player, InteractionHand.MAIN_HAND, inside).isEmpty(),
                     "A block hit inside the border should win over the wall");
-            player.moveTo(x0 + SIZE / 2.0, y0 + 1, z0 + SIZE / 2.0, 180, -80);
-            helper.assertTrue(BorderPlacement.wallHit(player, miss(player)).isEmpty(),
+            helper.assertTrue(BorderPlacement.wallHit(player, aim(player, 180, -80)).isEmpty(),
                     "A wall out of block reach should not be placed against");
         } finally {
             if (player != null) player.discard();
@@ -105,8 +104,15 @@ public class BorderPlacementGameTests {
 
     /** Turns the player level to {@code yaw} and returns its pick as a miss (nothing but air within reach). */
     private static HitResult aim(ServerPlayer player, float yaw) {
+        return aim(player, yaw, 0);
+    }
+
+    /** As {@link #aim(ServerPlayer, float)}, also pitched; the head is turned too, as the view follows the head. */
+    private static HitResult aim(ServerPlayer player, float yaw, float pitch) {
         player.setYRot(yaw);
-        player.setXRot(0);
+        player.setYHeadRot(yaw);
+        player.yHeadRotO = yaw;
+        player.setXRot(pitch);
         return miss(player);
     }
 
