@@ -4,6 +4,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 
 import com.mojang.authlib.GameProfile;
 
@@ -43,14 +44,25 @@ public final class GameTests {
 
     private GameTests() {}
 
+    /** The reload {@link #rebuildEmcMap} started, so tests that ask while it runs don't start another. */
+    @Nullable
+    private static CompletableFuture<Void> emcMapReload;
+
     /**
      * ProjectE builds its EMC map only on player join or {@code /reload}, so on the GameTest server every value is 0
      * until this runs. Call it at the start of any test that reads EMC, then wait with {@code succeedWhen}: the
      * rebuild finishes a few ticks later. Batch order is undefined, so don't rely on another test having done it.
+     * The EMC inputs never change during a test run, so the map is built once: a full reload takes over ten seconds,
+     * and this does nothing once the map is built or while the first reload is still running.
      */
     public static void rebuildEmcMap(GameTestHelper helper) {
+        if (emcMapBuilt() || emcMapReload != null && !emcMapReload.isDone()) return;
         MinecraftServer server = helper.getLevel().getServer();
-        server.reloadResources(server.getPackRepository().getSelectedIds());
+        emcMapReload = server.reloadResources(server.getPackRepository().getSelectedIds());
+    }
+
+    private static boolean emcMapBuilt() {
+        return IEMCProxy.INSTANCE.getValue(Items.DIAMOND) == 8192;
     }
 
     /** For {@code succeedWhen}/{@code thenWaitUntil} after {@link #rebuildEmcMap}: throws until ProjectE has values. */
