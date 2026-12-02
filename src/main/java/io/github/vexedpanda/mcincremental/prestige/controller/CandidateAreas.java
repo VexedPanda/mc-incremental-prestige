@@ -165,12 +165,12 @@ public final class CandidateAreas {
         return Optional.of(chosen);
     }
 
-    /** Whether the pending Prestige has converted this player's inventory and ender chest. */
+    /** Whether the pending Prestige has converted this player's ender chest (their inventory is kept). */
     static boolean isConverted(MinecraftServer server, UUID player) {
         return CandidateAreaData.get(server).converted.contains(player);
     }
 
-    /** Records that the pending Prestige has converted this player's inventory and ender chest. */
+    /** Records that the pending Prestige has converted this player's ender chest. */
     static void markConverted(MinecraftServer server, UUID player) {
         CandidateAreaData data = CandidateAreaData.get(server);
         if (data.converted.add(player)) data.setDirty();

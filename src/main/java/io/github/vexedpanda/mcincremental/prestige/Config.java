@@ -9,10 +9,10 @@ import net.neoforged.neoforge.common.ModConfigSpec;
 public final class Config {
     private static final ModConfigSpec.Builder BUILDER = new ModConfigSpec.Builder();
 
-    /** Item ids every player is given at the start of every Run and, if they lack one, on every join. */
+    /** Item ids every player is given, if they lack one, at the start of every Run and on every join. */
     public static final ModConfigSpec.ConfigValue<List<? extends String>> STARTING_ITEMS = BUILDER
-            .comment("Item ids every player is given after every Prestige, one of each. On every join a player is also",
-                    "given any of these they don't hold.")
+            .comment("Item ids every player is given after every Prestige and on every join, one of each, if they don't",
+                    "already hold it.")
             .defineListAllowEmpty("startingItems", List.of("projecte:transmutation_tablet"), () -> "",
                     o -> o instanceof String s && ResourceLocation.tryParse(s) != null);
 

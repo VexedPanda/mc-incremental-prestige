@@ -24,9 +24,9 @@ import net.neoforged.neoforge.registries.NeoForgeRegistries;
 
 /**
  * A Prestige only reaches the players online. Every player remembers the last Run they took part in; one who joins
- * having missed a Prestige catches up as if they had been there: their inventory and ender chest are credited to the
- * world's EMC balance at full value and wiped, they get the starting items and are moved into the current Run area.
- * Server thread only.
+ * having missed a Prestige catches up as if they had been there: their ender chest is credited to the world's EMC
+ * balance at full value and emptied, they keep their inventory (uncredited), are topped up with any starting items
+ * they lack and are moved into the current Run area. Server thread only.
  */
 @EventBusSubscriber(modid = McIncrementalPrestige.MODID)
 public final class MissedPrestige {
@@ -52,8 +52,7 @@ public final class MissedPrestige {
     }
 
     /**
-     * On join, before the starting-items top-up (which would otherwise be credited): a player who missed a Prestige
-     * catches up; a player joining for the first time joins the current Run as they are. While Candidate areas are
+     * On join, before the starting-items top-up: a player who missed a Prestige catches up; a player joining for the first time joins the current Run as they are. While Candidate areas are
      * offered, see {@link #joinMidChoice}.
      */
     @SubscribeEvent(priority = EventPriority.HIGH)
@@ -74,10 +73,11 @@ public final class MissedPrestige {
     }
 
     /**
-     * A player joining while Candidate areas are offered: one the pending Prestige hasn't converted yet has their
-     * inventory and ender chest credited and wiped now, as at the sweep (a first-time player joins as they are). They
-     * are then shown the candidates (in chat and on the Candidate selection screen) and held still like everyone else ({@link ChoosingFreeze}) until the choice moves
-     * them to the new Run area, where they get the starting items.
+     * A player joining while Candidate areas are offered: one whose ender chest the pending Prestige hasn't converted
+     * yet has it credited and emptied now, as at the sweep; their inventory is kept (a first-time player joins as they
+     * are). They are then shown the candidates (in chat and on the Candidate selection screen) and held still like
+     * everyone else ({@link ChoosingFreeze}) until the choice moves them to the new Run area, where they are topped up
+     * with the starting items.
      */
     private static void joinMidChoice(ServerPlayer player) {
         var server = player.getServer();
@@ -85,7 +85,6 @@ public final class MissedPrestige {
             if (player.hasData(LAST_RUN)) {
                 EmcCredit credit = new EmcCredit();
                 credit.addAndClear(player.getEnderChestInventory());
-                Prestige.convertInventory(player, credit);
                 credit.creditTo(server);
                 McIncrementalPrestige.LOGGER.info("{} missed a Prestige and joined while its Candidate areas are offered: credited {}",
                         player.getScoreboardName(), credit);
@@ -105,9 +104,8 @@ public final class MissedPrestige {
     private static void catchUp(ServerPlayer player, RunArea area) {
         EmcCredit credit = new EmcCredit();
         credit.addAndClear(player.getEnderChestInventory());
-        Prestige.convertInventory(player, credit);
         credit.creditTo(player.getServer());
-        StartingItems.give(player);
+        StartingItems.topUp(player);
         if (player.level().dimension() == Level.OVERWORLD) {
             RunAreas.teleport(player, area);
         } else {

@@ -15,7 +15,6 @@ import io.github.vexedpanda.mcincremental.prestige.run.StartingItems;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.common.util.FakePlayer;
 
 /**
@@ -28,13 +27,14 @@ public final class Prestige {
 
     /**
      * Runs a Prestige for the world, the first of its two steps: sweeps the current Run area into the world's EMC
-     * balance, converts every player's ender chest and inventory into EMC (crediting them, then emptying them), then
-     * offers {@link CandidateAreas#COUNT} Candidate areas for the next Run, previewed from their generated chunks,
-     * holding every player still until one is chosen ({@link #choose}). Knowledge is untouched, and the balance only
-     * grows by what the sweep and the conversion credit.
+     * balance, converts every player's ender chest into EMC (crediting it, then emptying it), then offers
+     * {@link CandidateAreas#COUNT} Candidate areas for the next Run, previewed from their generated chunks, holding every
+     * player still until one is chosen ({@link #choose}). Players keep their inventory (main, armour, offhand, crafting
+     * grid, cursor and any open menu), uncredited. Knowledge is untouched, and the balance only grows by what the sweep
+     * and the ender chests credit.
      *
      * <p>While candidates are already offered, a Prestige only re-rolls them: the old area is already swept and the
-     * players already converted, so nothing is swept or converted again.
+     * ender chests already converted, so nothing is swept or converted again.
      *
      * @return the Candidate areas now offered
      */
@@ -48,13 +48,12 @@ public final class Prestige {
         EmcCredit credit = PrestigeSweep.sweep(server);
         long sweptAt = System.nanoTime();
         for (ServerPlayer player : players(server)) {
-            // Owner decisions: ender chests on #30, online inventories on #57.
+            // Owner decisions: ender chests are converted (#30); inventories are kept (superseding #57's conversion).
             credit.addAndClear(player.getEnderChestInventory());
-            convertInventory(player, credit);
             CandidateAreas.markConverted(server, player.getUUID());
         }
         credit.creditTo(server);
-        McIncrementalPrestige.LOGGER.info("Prestige: sweep, inventories and ender chests credited {} in {} ms", credit, (sweptAt - start) / 1_000_000);
+        McIncrementalPrestige.LOGGER.info("Prestige: sweep and ender chests credited {} in {} ms", credit, (sweptAt - start) / 1_000_000);
         CandidateAreas.offerFresh(server);
         return CandidateAreas.offered(server);
     }
@@ -81,7 +80,7 @@ public final class Prestige {
 
     /**
      * Starts the world's first Run if it has none yet: a new Run area, picked as a candidate would be but with no
-     * choice, and no sweep, wipe or starting items. Does nothing for a world that already has a Run.
+     * choice, and no sweep, ender chest conversion or starting items. Does nothing for a world that already has a Run.
      *
      * @return the first Run area, or empty if the world already had a Run
      */
@@ -120,25 +119,5 @@ public final class Prestige {
             }
         }
         return players;
-    }
-
-    /**
-     * Converts the player's inventory into EMC: adds everything they hold to {@code credit} at full value, then wipes
-     * it. Covers the main inventory, armour, offhand, the 2x2 crafting grid, the stack on the cursor and the input
-     * slots of an open menu (a crafting table's grid, an anvil's inputs), which the menu hands back on closing. Not the
-     * ender chest. The one place a player's inventory is credited, for a Prestige and for a missed one.
-     */
-    static void convertInventory(ServerPlayer player, EmcCredit credit) {
-        credit.addAndClear(player.getInventory());
-        if (player.containerMenu != player.inventoryMenu) {
-            // The inventory is empty now, so the menu has room to hand back its slots and the cursor instead of
-            // dropping them. Each menu knows which of its slots are the player's to take back.
-            player.closeContainer();
-            credit.addAndClear(player.getInventory());
-        }
-        credit.addAndClear(player.inventoryMenu.getCraftSlots());
-        credit.addItem(player.inventoryMenu.getCarried());
-        player.inventoryMenu.setCarried(ItemStack.EMPTY);
-        player.inventoryMenu.broadcastChanges();
     }
 }

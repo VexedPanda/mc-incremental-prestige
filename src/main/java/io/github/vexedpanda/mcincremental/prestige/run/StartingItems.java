@@ -17,18 +17,15 @@ import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 
 /**
- * Starting items ({@link Config#STARTING_ITEMS}): every player is given them at the start of every Run, and on every
- * join (first join, rejoin, respawn, dimension change) gets any they don't hold. Duplicates don't matter: the Pack
- * values the Transmutation Tablet at 0 EMC. Server thread only.
+ * Starting items ({@link Config#STARTING_ITEMS}): at the start of every Run, and on every join (first join, rejoin,
+ * respawn, dimension change), every player is given any they don't hold. Players keep their inventory through a
+ * Prestige, so it is always a top-up: no one piles up duplicates. Each must still be worth 0 EMC (the Pack pins the
+ * Transmutation Tablet at 0): one stashed in an ender chest, the Run area or an EMC intake is credited and then
+ * replaced by the next top-up. Server thread only.
  */
 @EventBusSubscriber(modid = McIncrementalPrestige.MODID)
 public final class StartingItems {
     private StartingItems() {}
-
-    /** Gives the player one of each starting item. For the start of a Run, after the inventory wipe. */
-    public static void give(ServerPlayer player) {
-        for (Item item : configured()) player.getInventory().placeItemBackInInventory(new ItemStack(item));
-    }
 
     /** On every join, {@link #topUp}. */
     @SubscribeEvent
@@ -39,9 +36,8 @@ public final class StartingItems {
     }
 
     /**
-     * Gives the starting items the player doesn't hold anywhere in their inventory, armour or offhand. For a join, and
-     * for the start of a Run chosen from Candidate areas, where a player may have been topped up already by joining
-     * after the inventory wipe.
+     * Gives the starting items the player doesn't hold anywhere in their inventory, armour or offhand. For a join, the
+     * start of a Run chosen from Candidate areas and a player catching up on a missed Prestige.
      */
     public static void topUp(ServerPlayer player) {
         for (Item item : configured()) {

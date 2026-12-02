@@ -4,7 +4,7 @@ Pack `GLOSSARY.md`: **Candidate area**; ADR-0008; spec VexedPanda/Mc-incremental
 
 ## The two steps
 
-1. **Prestige** (`/prestige`, or the Prestige item): `controller.Prestige.run` sweeps the old Run area and converts every online player's inventory and ender chest into EMC, as before. Instead of starting a Run, it offers `CandidateAreas.COUNT` (3) Candidate areas per dimension from `run.RunAreas.candidates`, each with a preview read from its generated chunks (below), lists them in every player's chat and on their selection screen (below), and the world is now **choosing**. No Run area is added, and the border and world spawn stay on the old area.
+1. **Prestige** (`/prestige`, or the Prestige item): `controller.Prestige.run` sweeps the old Run area and converts every online player's ender chest into EMC (inventories are kept, see [`prestige-sweep.md`](prestige-sweep.md)), as before. Instead of starting a Run, it offers `CandidateAreas.COUNT` (3) Candidate areas per dimension from `run.RunAreas.candidates`, each with a preview read from its generated chunks (below), lists them in every player's chat and on their selection screen (below), and the world is now **choosing**. No Run area is added, and the border and world spawn stay on the old area.
 2. **Choose** (`/prestige choose <1-3>`, op level 2 like `/prestige`): `Prestige.choose` takes the candidate and starts the Run there with the usual Run start: `RunAreas.beginRun` (record, border, world spawn), the Run snapshot, the starting items (topped up, so a player who joined mid-choice and already got them isn't given a second set), then the teleport. The first choice wins: once chosen nothing is offered, and later choices fail with "No Candidate areas are offered".
 
 The world's first Run stays automatic: `Prestige.startFirstRun` takes one candidate and starts it with no choice.
@@ -62,8 +62,8 @@ Pack ticket #78. Every online player chooses on a NeoForge client screen, `clien
 ## While candidates are offered
 
 - **Frozen and invulnerable:** `controller.ChoosingFreeze` holds every player where it first sees them during the choice (where they stood at the Prestige, or where they joined), putting them back after every server tick, and cancels all incoming damage. It runs on the server tick rather than the player tick so it covers every player, needs nothing on the client, and catches players who join mid-choice. The holds are in memory: after a restart, players are held where they rejoin.
-- **Re-roll:** Prestiging again (item or command) offers 3 fresh candidates and does nothing else: the old area is already swept and the players already converted, and there is no new summary.
-- **Joining mid-choice:** `MissedPrestige` converts a returning player the pending Prestige hasn't converted yet (inventory and ender chest, credited at full value), then lists the candidates. A first-time player joins as they are. Either way they are moved by the choice like everyone else.
+- **Re-roll:** Prestiging again (item or command) offers 3 fresh candidates and does nothing else: the old area is already swept and the ender chests already converted, and there is no new summary.
+- **Joining mid-choice:** `MissedPrestige` converts the ender chest of a returning player the pending Prestige hasn't converted yet (credited at full value; their inventory is kept), then lists the candidates. A first-time player joins as they are. Either way they are moved by the choice like everyone else.
 - **Portals stay closed:** the old Run is still the current one until the choice.
 
 ## Stopping the server
