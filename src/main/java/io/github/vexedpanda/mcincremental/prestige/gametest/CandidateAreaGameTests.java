@@ -202,13 +202,13 @@ public class CandidateAreaGameTests {
                     level.setBlock(obsidianAt, Blocks.OBSIDIAN.defaultBlockState(), 2);
                     try {
                         messages.clear();
-                        // Only dirt known: no pickaxe, so no ore is new, the bias is waived and the re-roll offers
-                        // exactly the predicted areas.
+                        // Only dirt known: no pickaxe, so no ore is new. Candidate 1 offers undiscovered blocks, so
+                        // the bias keeps it; others may be replaced by areas with something undiscovered.
                         GameTests.withKnowledge(server, List.of(new ItemStack(Items.DIRT)), () -> reRoll(helper, seed));
 
                         List<CandidateArea> offered = CandidateAreas.offered(server);
-                        helper.assertTrue(offered.stream().map(CandidateArea::area).toList().equals(predicted),
-                                "The re-roll should offer the predicted areas " + predicted + ", got " + offered);
+                        helper.assertTrue(offered.get(0).area().equals(predicted.get(0)),
+                                "The re-roll should offer the predicted area " + predicted.get(0) + " first, got " + offered);
                         ResourceLocation clay = itemId(Items.CLAY);
                         ResourceLocation obsidian = itemId(Items.OBSIDIAN);
                         ResourceLocation dirt = itemId(Items.DIRT);
@@ -222,8 +222,8 @@ public class CandidateAreaGameTests {
                         helper.assertFalse(newBlocks.contains(dirt), "Known dirt isn't undiscovered, got " + newBlocks);
                         helper.assertFalse(newBlocks.contains(bedrock),
                                 "Bedrock has no EMC, so it isn't undiscovered, got " + newBlocks);
-                        helper.assertFalse(offered.get(0).preview().offersSomethingNew(),
-                                "Undiscovered blocks don't count as something new for the bias");
+                        helper.assertTrue(offered.get(0).preview().offersSomethingNew(),
+                                "Undiscovered blocks count as something new for the bias");
                         for (int i = 1; i < offered.size(); i++) {
                             helper.assertFalse(offered.get(i).preview().blocks().contains(clay),
                                     "Candidate " + (i + 1) + " has no clay, got " + offered.get(i).preview().blocks());

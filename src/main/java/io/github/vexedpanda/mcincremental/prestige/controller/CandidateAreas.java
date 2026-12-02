@@ -101,9 +101,9 @@ public final class CandidateAreas {
      *
      * <p>Biased towards something new (#79): within each dimension at most one candidate may offer nothing new. While
      * more do, every one of them after the first is replaced by a freshly picked area, until the rule holds or
-     * {@link #MAX_EXTRA_AREAS} more areas have been tried; then the best set found is offered. Only new ores count:
-     * undiscovered blocks are shown but don't make an area offer something new. Waived when no ore of
-     * the dimension is new anywhere ({@link NewOres#anyLeft}). Every area is picked with one random forked at the
+     * {@link #MAX_EXTRA_AREAS} more areas have been tried; then the best set found is offered. A new ore or an
+     * undiscovered block counts as something new. Waived when no ore of the dimension is new anywhere ({@link
+     * NewOres#anyLeft}) and none of the first areas has an undiscovered block (then there is likely none left to find). Every area is picked with one random forked at the
      * start ({@link #pickingRandom}), far from every area already tried, so generating chunks can't change which
      * areas are picked.
      */
@@ -115,7 +115,9 @@ public final class CandidateAreas {
         List<RunArea> tried = new ArrayList<>(RunAreas.candidates(server, COUNT, random, List.of()));
         List<CandidateArea> candidates = new ArrayList<>();
         for (RunArea area : tried) candidates.add(preview(overworld, area, newOres));
-        while (newOres.anyLeft()) {
+        boolean biased = newOres.anyLeft()
+                || candidates.stream().anyMatch(c -> !c.preview().newBlocks().isEmpty());
+        while (biased) {
             List<Integer> surplus = surplusNothingNew(candidates);
             int extra = Math.min(surplus.size(), COUNT + MAX_EXTRA_AREAS - tried.size());
             if (extra <= 0) break;

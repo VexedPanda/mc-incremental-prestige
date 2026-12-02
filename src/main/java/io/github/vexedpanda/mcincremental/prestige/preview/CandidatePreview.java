@@ -72,12 +72,9 @@ public record CandidatePreview(Optional<ResourceLocation> biome, List<OreVein> v
         return new CandidatePreview(biome, veins, ores, structures, blocks, newOres, newBlocks);
     }
 
-    /**
-     * Whether the area offers anything new, for the bias towards something new: new ores only. Undiscovered blocks
-     * ({@code newBlocks}) are shown but don't count.
-     */
+    /** Whether the area offers anything new, for the bias towards something new: a new ore or an undiscovered block. */
     public boolean offersSomethingNew() {
-        return !newOres.isEmpty();
+        return !newOres.isEmpty() || !newBlocks.isEmpty();
     }
 
     /** Whether this ore material is marked new. */

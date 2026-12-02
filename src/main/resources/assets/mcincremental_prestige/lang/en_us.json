@@ -22,7 +22,7 @@
   "mcincremental_prestige.candidates.none": "none",
   "mcincremental_prestige.candidates.new": "%s (new)",
   "mcincremental_prestige.candidates.vein": "%s vein (%s)",
-  "mcincremental_prestige.discovery.discovered": "Discovered %s: the world can now make it from EMC",
+  "mcincremental_prestige.discovery.discovered": "Discovered %s: you can now make it from EMC",
   "mcincremental_prestige.portal.blocked": "Portals do nothing during a Run",
   "mcincremental_prestige.screen.title": "Choose where the next Run goes",
   "mcincremental_prestige.screen.hint": "Click a Candidate area: the first choice starts the Run for everyone",

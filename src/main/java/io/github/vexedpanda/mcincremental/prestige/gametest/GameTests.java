@@ -1,5 +1,6 @@
 package io.github.vexedpanda.mcincremental.prestige.gametest;
 
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Set;
@@ -74,11 +75,15 @@ public final class GameTests {
     /**
      * Runs {@code body} with the world's Knowledge (items) set to exactly {@code knowledge}, then puts the Knowledge
      * back as it was, whatever happens. Knowledge is shared by every test and persists in the test world, so a test
-     * that depends on what the world knows sets it with this.
+     * that depends on what the world knows sets it with this. The superflat test world's own terrain (grass blocks
+     * and dirt) is always known too, so it never makes a Candidate area offer an undiscovered block.
      */
     public static void withKnowledge(MinecraftServer server, Collection<ItemStack> knowledge, Runnable body) {
         Set<ItemInfo> before = WorldEmc.knowledge(server);
-        setKnowledge(server, before, knowledge.stream().map(ItemInfo::fromStack).toList());
+        List<ItemInfo> wanted = new ArrayList<>(knowledge.stream().map(ItemInfo::fromStack).toList());
+        wanted.add(ItemInfo.fromItem(Items.GRASS_BLOCK));
+        wanted.add(ItemInfo.fromItem(Items.DIRT));
+        setKnowledge(server, before, wanted);
         try {
             body.run();
         } finally {
