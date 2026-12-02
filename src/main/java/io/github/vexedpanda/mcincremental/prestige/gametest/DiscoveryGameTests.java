@@ -128,13 +128,14 @@ public class DiscoveryGameTests {
         helper.startSequence()
                 .thenWaitUntil(() -> GameTests.assertEmcMapBuilt(helper))
                 .thenExecute(() -> PrestigeGameTests.withWorldRestored(helper, () -> {
-                    List<ItemStack> converted = List.of(new ItemStack(Items.BLAZE_ROD), new ItemStack(Items.OBSIDIAN),
-                            new ItemStack(Items.FLINT));
+                    List<ItemStack> converted = List.of(new ItemStack(Items.BLAZE_ROD), new ItemStack(Items.OBSIDIAN));
                     for (ItemStack stack : converted) forget(helper, stack);
                     forgetFluid(helper, Fluids.LAVA);
                     ServerLevel level = level(helper);
                     BlockPos origin = surface(helper, startRun(helper));
-                    // Chest contents, a placed block, a dropped item and a placed fluid source.
+                    // Chest contents, a placed block and a placed fluid source. Not a dropped item nobody held: the
+                    // sweep leaves an unknown item on the ground alone.
+                    forget(helper, new ItemStack(Items.FLINT));
                     level.setBlockAndUpdate(origin, Blocks.CHEST.defaultBlockState());
                     ((Container) level.getBlockEntity(origin)).setItem(0, new ItemStack(Items.BLAZE_ROD, 2));
                     level.setBlockAndUpdate(origin.east(2), Blocks.OBSIDIAN.defaultBlockState());
@@ -148,6 +149,8 @@ public class DiscoveryGameTests {
                         helper.assertTrue(WorldEmc.knows(server, stack), "The sweep converted " + stack + ", so it should be discovered");
                     }
                     helper.assertTrue(WorldEmc.knowsFluid(server, Fluids.LAVA), "The sweep converted lava, so it should be discovered");
+                    helper.assertFalse(WorldEmc.knows(server, new ItemStack(Items.FLINT)),
+                            "Flint on the ground that nobody held should not be discovered");
                 }))
                 .thenSucceed();
     }

@@ -121,28 +121,33 @@ public class PrestigeSweepGameTests {
                     BlockPos obsidian = snow.below().east(6);
                     BlockPos ice = snow.below().east(8);
                     BlockPos placed = snow.east(10);
+                    BlockPos cane = snow.east(12);
+                    BlockPos bud = snow.east(14);
                     level.setBlockAndUpdate(grass, Blocks.DIRT.defaultBlockState());
                     level.setBlockAndUpdate(obsidian, Blocks.LAVA.defaultBlockState());
                     level.setBlockAndUpdate(ice, Blocks.WATER.defaultBlockState());
                     // As if the dirt, lava pool and water were there when the Run started.
                     RunSnapshots.take(server, area);
-                    Item[] natural = {Items.SNOW, Items.BROWN_MUSHROOM, Items.GRASS_BLOCK, Items.OBSIDIAN, Items.ICE};
+                    Item[] natural = {Items.SNOW, Items.BROWN_MUSHROOM, Items.GRASS_BLOCK, Items.OBSIDIAN, Items.ICE,
+                            Items.SUGAR_CANE, Items.LARGE_AMETHYST_BUD};
                     for (Item item : natural) WorldEmc.forget(server, new ItemStack(item));
                     BigInteger before = WorldEmc.balance(server);
 
                     // What the world does by itself during a Run: snowfall, mushroom and grass spread, water flowing
-                    // onto a lava pool, water freezing.
+                    // onto a lava pool, water freezing, sugar cane and an amethyst bud growing.
                     level.setBlockAndUpdate(snow, Blocks.SNOW.defaultBlockState());
                     level.setBlockAndUpdate(mushroom, Blocks.BROWN_MUSHROOM.defaultBlockState());
                     level.setBlockAndUpdate(grass, Blocks.GRASS_BLOCK.defaultBlockState());
                     level.setBlockAndUpdate(obsidian, Blocks.OBSIDIAN.defaultBlockState());
                     level.setBlockAndUpdate(ice, Blocks.ICE.defaultBlockState());
+                    level.setBlockAndUpdate(cane, Blocks.SUGAR_CANE.defaultBlockState());
+                    level.setBlockAndUpdate(bud, Blocks.LARGE_AMETHYST_BUD.defaultBlockState());
                     // Control: a grass block placed where it couldn't have grown is still swept.
                     level.setBlockAndUpdate(placed, Blocks.GRASS_BLOCK.defaultBlockState());
 
                     PrestigeGameTests.runPrestigeAndChoose(helper);
 
-                    for (BlockPos pos : new BlockPos[] {snow, mushroom, grass, obsidian, ice}) {
+                    for (BlockPos pos : new BlockPos[] {snow, mushroom, grass, obsidian, ice, cane, bud}) {
                         helper.assertFalse(level.getBlockState(pos).isAir(),
                                 "A natural change should be kept at " + pos + ", found " + level.getBlockState(pos));
                     }
@@ -272,7 +277,7 @@ public class PrestigeSweepGameTests {
     }
 
     @GameTest(template = GameTests.EMPTY_TEMPLATE, batch = "sweep_dropped_item", timeoutTicks = 400)
-    public static void droppedItemIsCreditedAndRemoved(GameTestHelper helper) {
+    public static void droppedKnownItemIsCreditedAndRemovedAndUnknownOneLeft(GameTestHelper helper) {
         GameTests.rebuildEmcMap(helper);
         MinecraftServer server = helper.getLevel().getServer();
         helper.startSequence()
@@ -280,14 +285,21 @@ public class PrestigeSweepGameTests {
                 .thenExecute(() -> PrestigeGameTests.withWorldRestored(helper, () -> {
                     BlockPos pos = surface(helper, startRun(helper));
                     ServerLevel level = level(helper);
+                    // A player held diamonds, so they are known; nobody ever held an egg.
+                    WorldEmc.learn(server, new ItemStack(Items.DIAMOND));
+                    WorldEmc.forget(server, new ItemStack(Items.EGG));
                     ItemEntity dropped = new ItemEntity(level, pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5,
                             new ItemStack(Items.DIAMOND, 3));
-                    helper.assertTrue(level.addFreshEntity(dropped), "The dropped diamonds should spawn");
+                    ItemEntity laid = new ItemEntity(level, pos.getX() + 2.5, pos.getY(), pos.getZ() + 0.5,
+                            new ItemStack(Items.EGG));
+                    helper.assertTrue(level.addFreshEntity(dropped) && level.addFreshEntity(laid), "The items should spawn");
                     BigInteger before = WorldEmc.balance(server);
 
                     PrestigeGameTests.runPrestigeAndChoose(helper);
 
                     helper.assertTrue(dropped.isRemoved(), "The dropped diamonds should be swept");
+                    helper.assertFalse(laid.isRemoved(), "An item nobody held (a laid egg) should be left alone");
+                    helper.assertFalse(WorldEmc.knows(server, new ItemStack(Items.EGG)), "The egg should not be discovered");
                     // ProjectE's default value for a diamond: 8192.
                     assertCredited(helper, before, 3 * 8192);
                 }))
@@ -331,6 +343,10 @@ public class PrestigeSweepGameTests {
                             "Chest minecarts, item frames, armor stands and diamond helmets need EMC values");
                     BlockPos pos = surface(helper, startRun(helper));
                     ServerLevel level = level(helper);
+                    // Players placed them, so they held them: they are known.
+                    for (Item item : new Item[] {Items.CHEST_MINECART, Items.ITEM_FRAME, Items.ARMOR_STAND}) {
+                        WorldEmc.learn(server, new ItemStack(item));
+                    }
                     MinecartChest minecart = new MinecartChest(level, pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5);
                     minecart.setItem(0, new ItemStack(Items.DIAMOND, 2));
                     ItemFrame itemFrame = new ItemFrame(level, pos.east(2), Direction.UP);
@@ -376,6 +392,7 @@ public class PrestigeSweepGameTests {
                     // As if they were there when the Run started (e.g. a mineshaft's chest minecart).
                     RunSnapshots.take(server, area);
                     // Control: the same item frame placed during the Run is swept.
+                    WorldEmc.learn(server, new ItemStack(Items.ITEM_FRAME));
                     ItemFrame placed = new ItemFrame(level, pos.east(4), Direction.UP);
                     placed.setItem(new ItemStack(Items.DIAMOND), false);
                     helper.assertTrue(level.addFreshEntity(placed), "The placed item frame should spawn");

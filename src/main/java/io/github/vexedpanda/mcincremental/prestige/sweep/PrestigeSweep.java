@@ -10,6 +10,7 @@ import javax.annotation.Nullable;
 
 import io.github.vexedpanda.mcincremental.prestige.emc.FluidEmc;
 import io.github.vexedpanda.mcincremental.prestige.emc.ItemEmc;
+import io.github.vexedpanda.mcincremental.prestige.emc.WorldEmc;
 import io.github.vexedpanda.mcincremental.prestige.run.RunArea;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
@@ -65,7 +66,7 @@ public final class PrestigeSweep {
      *   <li>value: every changed position with EMC, a block entity or a fluid source with EMC;
      *   <li>remove: those positions, with no drops and no neighbour updates;
      *   <li>fluid sources: changed positions still holding a valued fluid source (e.g. leaked into the margin);
-     *   <li>entities: dropped items, and value-holding entities that weren't there at Run start.
+     *   <li>entities: dropped items already in Knowledge, and value-holding entities that weren't there at Run start.
      * </ol>
      *
      * @return the EMC value of everything swept, items and fluids
@@ -140,8 +141,8 @@ public final class PrestigeSweep {
     }
 
     /**
-     * Credits and removes entities in the swept chunks (entities phase, #31): every dropped item, whenever it appeared,
-     * and every other entity holding value (item form plus contents) that wasn't there at Run start, such as a chest
+     * Credits and removes entities in the swept chunks (entities phase, #31): every dropped item the world's Knowledge
+     * holds, whenever it appeared (an unknown one was never a player's: it is left, uncredited), and every other entity holding value (item form plus contents) that wasn't there at Run start, such as a chest
      * minecart, item frame or armor stand placed during the Run. Credits them to {@code credit}.
      */
     private static void sweepEntities(ServerLevel level, RunSnapshotData snapshot, RunArea area, EmcCredit credit) {
@@ -156,9 +157,16 @@ public final class PrestigeSweep {
         for (Entity entity : inBox) {
             if (entity.isRemoved()) continue;
             if (entity instanceof ItemEntity item) {
+                // Anything a player held is in Knowledge (pickup, the inventory scan); an unknown item on the ground
+                // was dropped by the world (a mob, leaf decay, a chicken) and is left alone, undiscovered.
+                if (!WorldEmc.knows(level.getServer(), item.getItem())) continue;
                 credit.addItem(item.getItem());
             } else {
                 if (snapshot.entities.contains(entity.getUUID()) || !isSweepable(entity)) continue;
+                // Same rule as items: a player placed what they held, so an unknown entity (a drowned's trident) is
+                // the world's own.
+                ItemStack form = form(entity);
+                if (form.isEmpty() || !WorldEmc.knows(level.getServer(), form)) continue;
                 BigInteger value = entityValue(entity);
                 if (value.signum() <= 0) continue;
                 // Discarding a container entity spills its contents: they are credited, so empty it first.
@@ -178,15 +186,18 @@ public final class PrestigeSweep {
         return !(entity instanceof ContainerEntity container && container.getLootTable() != null);
     }
 
+    /** An entity's item form; empty if it has none. */
+    private static ItemStack form(Entity entity) {
+        // An item frame's pick result is its framed item when it has one.
+        if (entity instanceof ItemFrame frame) return new ItemStack(frame instanceof GlowItemFrame ? Items.GLOW_ITEM_FRAME : Items.ITEM_FRAME);
+        ItemStack form = entity.getPickResult();
+        return form == null ? ItemStack.EMPTY : form;
+    }
+
     /** An entity's EMC: its item form plus everything it holds. */
     private static BigInteger entityValue(Entity entity) {
-        if (entity instanceof ItemFrame frame) {
-            // An item frame's pick result is its framed item when it has one.
-            return ItemEmc.stackValue(new ItemStack(frame instanceof GlowItemFrame ? Items.GLOW_ITEM_FRAME : Items.ITEM_FRAME))
-                    .add(ItemEmc.stackValue(frame.getItem()));
-        }
-        ItemStack form = entity.getPickResult();
-        BigInteger value = form == null ? BigInteger.ZERO : ItemEmc.stackValue(form);
+        BigInteger value = ItemEmc.stackValue(form(entity));
+        if (entity instanceof ItemFrame frame) return value.add(ItemEmc.stackValue(frame.getItem()));
         if (entity instanceof Container container) {
             for (int slot = 0; slot < container.getContainerSize(); slot++) value = value.add(ItemEmc.stackValue(container.getItem(slot)));
         } else if (entity instanceof ArmorStand stand) {
