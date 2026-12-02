@@ -235,8 +235,8 @@ public final class PrestigeSweep {
                             for (int x = 0; x < 16; x++) {
                                 BlockState now = live.getBlockState(x, y, z);
                                 if (now.isAir()) continue;
-                                BlockState was = old.get(x, y, z);
-                                if (now.getBlock() == was.getBlock() || NaturalChanges.isNatural(was, now)) continue;
+                                BlockState then = old.get(x, y, z);
+                                if (now.getBlock() == then.getBlock() || NaturalChanges.isNatural(then, now)) continue;
                                 changed.add(new BlockPos(SectionPos.sectionToBlockCoord(cx, x),
                                         SectionPos.sectionToBlockCoord(sectionY, y), SectionPos.sectionToBlockCoord(cz, z)));
                             }
