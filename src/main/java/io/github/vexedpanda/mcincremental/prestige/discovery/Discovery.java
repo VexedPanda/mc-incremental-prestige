@@ -41,7 +41,8 @@ import net.neoforged.neoforge.items.IItemHandler;
  * Discovery (pack ADR-0009, mod {@code docs/discovery.md}): a resource with EMC enters the world's Knowledge as soon as
  * anything in the world produces it or a player holds it, and every player is told. Resources with no EMC (water) are
  * never discovered. Triggered by items entering a player's inventory (pickup, crafting, smelting, trading), the EMC
- * intake, the Prestige sweep, and a {@linkplain #scan periodic scan} of the current Run area. Server thread only.
+ * intake, and a {@linkplain #scan periodic scan} of the current Run area, which a Prestige also runs just before its
+ * sweep. The Prestige sweep itself discovers nothing: it takes only what is already known. Server thread only.
  */
 @EventBusSubscriber(modid = McIncrementalPrestige.MODID)
 public final class Discovery {
@@ -65,7 +66,7 @@ public final class Discovery {
         return true;
     }
 
-    /** Discovers every item and fluid given (the Prestige sweep's credit). */
+    /** Discovers every item and fluid given (an {@code EmcCredit} being credited). */
     public static void discoverAll(MinecraftServer server, Iterable<ItemStack> items, Iterable<Fluid> fluids) {
         for (ItemStack stack : items) discover(server, stack);
         for (Fluid fluid : fluids) discoverFluid(server, fluid);

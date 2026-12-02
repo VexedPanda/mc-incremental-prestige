@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Optional;
 
 import io.github.vexedpanda.mcincremental.prestige.McIncrementalPrestige;
+import io.github.vexedpanda.mcincremental.prestige.discovery.Discovery;
 import io.github.vexedpanda.mcincremental.prestige.network.CandidateNetwork;
 import io.github.vexedpanda.mcincremental.prestige.sweep.PrestigeSweep;
 import io.github.vexedpanda.mcincremental.prestige.sweep.EmcCredit;
@@ -27,11 +28,13 @@ public final class Prestige {
 
     /**
      * Runs a Prestige for the world, the first of its two steps: sweeps the current Run area into the world's EMC
-     * balance, converts every player's ender chest into EMC (crediting it, then emptying it), then offers
-     * {@link CandidateAreas#COUNT} Candidate areas for the next Run, previewed from their generated chunks, holding every
-     * player still until one is chosen ({@link #choose}). Players keep their inventory (main, armour, offhand, crafting
-     * grid, cursor and any open menu), uncredited. Knowledge is untouched, and the balance only grows by what the sweep
-     * and the ender chests credit.
+     * balance, converts every player's ender chest into EMC (crediting what is known, then emptying those slots), then
+     * offers {@link CandidateAreas#COUNT} Candidate areas for the next Run, previewed from their generated chunks,
+     * holding every player still until one is chosen ({@link #choose}). Players keep their inventory (main, armour,
+     * offhand, crafting grid, cursor and any open menu), uncredited. The sweep and the ender chests take only what the
+     * world's Knowledge holds, so a {@linkplain Discovery#scan Discovery scan} runs first, catching what was made or
+     * picked up since the last periodic scan; unknown things are left where they are. The balance only grows by what the
+     * sweep and the ender chests credit.
      *
      * <p>While candidates are already offered, a Prestige only re-rolls them: the old area is already swept and the
      * ender chests already converted, so nothing is swept or converted again.
@@ -45,10 +48,12 @@ public final class Prestige {
             return CandidateAreas.offered(server);
         }
         long start = System.nanoTime();
+        Discovery.scan(server);
         EmcCredit credit = PrestigeSweep.sweep(server);
         long sweptAt = System.nanoTime();
         for (ServerPlayer player : players(server)) {
-            // Owner decisions: ender chests are converted (#30); inventories are kept (superseding #57's conversion).
+            // Owner decisions: ender chests are converted (#30), unknown items in them stay (the sweep's credit is
+            // learned-only); inventories are kept (superseding #57's conversion).
             credit.addAndClear(player.getEnderChestInventory());
             CandidateAreas.markConverted(server, player.getUUID());
         }

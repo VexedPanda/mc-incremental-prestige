@@ -13,10 +13,10 @@ Pack `GLOSSARY.md`: **Discovery**; decision: pack ADR-0009; ticket VexedPanda/Mc
 
 - **Inventory gains**, immediately: picking up an item entity (`ItemEntityPickupEvent.Post`), taking a crafting result (`PlayerEvent.ItemCraftedEvent`), taking a furnace result (`PlayerEvent.ItemSmeltedEvent`) and trading with a villager or wandering trader (`TradeWithVillagerEvent`).
 - **EMC intake**: everything it converts ([`emc-intake.md`](emc-intake.md)).
-- **Prestige sweep** and the ender chest conversion: `sweep.EmcCredit` records every item and fluid it is given (container and tank contents, placed blocks by their item form, dropped items, a GT recipe's consumed inputs, ender chests) and `creditTo` discovers them while crediting. So everything left in the Run area is discovered by Prestige at the latest. Entity contents (a chest minecart's items, an armor stand's armour) are only credited, not discovered.
-- **Periodic scan**, every 30 s (`Discovery.SCAN_INTERVAL_TICKS`, a constant):
+- **Periodic scan**, every 30 s (`Discovery.SCAN_INTERVAL_TICKS`, a constant), and once more at each Prestige, just before the sweep (`Prestige.run`), so machine outputs and pickups since the last scan are known in time to be credited:
   - every online player's inventory, however the items got there (commands, containers, anything without an event);
   - the item and fluid handlers of every block entity in the current Run area (`run.RunAreas.current`).
+- **Not the Prestige sweep.** The sweep (and the ender chest conversion at a Prestige) takes only what the world's Knowledge already holds ([`prestige-sweep.md`](prestige-sweep.md)), so it discovers nothing: an unknown block, item, fluid or entity is left where it is. `EmcCredit.creditTo` still discovers what it credits, which matters only for `MissedPrestige`'s unfiltered ender chest conversion of a returning player.
 
 ## Scan bounds
 
@@ -27,4 +27,4 @@ Pack `GLOSSARY.md`: **Discovery**; decision: pack ADR-0009; ticket VexedPanda/Mc
 
 ## Tests
 
-`gametest.DiscoveryGameTests`, through the world's Knowledge: pickup, crafting, the sweep (chest contents, a placed block, a dropped item, a lava source), the scan (a chest in the Run area and not one outside it, a GT steel drum of lava but not one of water, a held item within one scan interval), and a single announcement with nothing worthless discovered. `WorldEmc.forget` lets a test start with a resource unknown.
+`gametest.DiscoveryGameTests`, through the world's Knowledge: pickup, crafting, the sweep discovering nothing (unknown chest contents, a placed block, a dropped item and a lava source are left; the Prestige's own scan discovers a Run area chest's contents, which are then swept), the scan (a chest in the Run area and not one outside it, a GT steel drum of lava but not one of water, a held item within one scan interval), and a single announcement with nothing worthless discovered. `WorldEmc.forget` lets a test start with a resource unknown.

@@ -10,7 +10,6 @@ import javax.annotation.Nullable;
 
 import io.github.vexedpanda.mcincremental.prestige.emc.FluidEmc;
 import io.github.vexedpanda.mcincremental.prestige.emc.ItemEmc;
-import io.github.vexedpanda.mcincremental.prestige.emc.WorldEmc;
 import io.github.vexedpanda.mcincremental.prestige.run.RunArea;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
@@ -45,7 +44,11 @@ import net.neoforged.neoforge.items.IItemHandler;
  * snapshot and turns everything the players placed or changed into EMC at full value, removing it. Untouched natural
  * blocks are kept, and a position whose Block is the same as at Run start counts as unchanged whatever its state (crop
  * age, fence connections, leaf distance, redstone power). Changes the world makes by itself ({@link NaturalChanges}) count
- * as unchanged too, so they are neither credited nor discovered. Server thread only.
+ * as unchanged too, so they are not credited.
+ *
+ * <p>Only what the world's Knowledge already holds is swept ({@link EmcCredit#learnedOnly}): anything a player held is
+ * known (pickup, the inventory scan), so an unknown block, item, fluid or entity was never the players' and is left
+ * exactly where it is, uncredited. The sweep therefore never discovers anything. Server thread only.
  */
 public final class PrestigeSweep {
     /** No neighbour updates (no cascades, no popping attached blocks) and no drops. */
@@ -60,50 +63,83 @@ public final class PrestigeSweep {
      * <p>Runs in phases, each finishing before the next starts, so a multiblock is credited whole: nothing is removed
      * (which could drop, void or break-trigger a neighbour's contents) until every inventory has been drained.
      * <ol>
-     *   <li>collect: every position whose Block differs from the snapshot, other than by a natural change;
+     *   <li>collect: every position whose Block differs from the snapshot, other than by a natural change, and which of
+     *       them are known: a block whose item form is in Knowledge, or a known fluid source with EMC (an unknown block
+     *       or fluid is left alone, block entity and all);
      *   <li>drain: every block entity's item and fluid handlers in the swept area, changed or not, and the handlers of
-     *       changed blocks with no block entity (a lava cauldron);
-     *   <li>value: every changed position with EMC, a block entity or a fluid source with EMC;
+     *       changed blocks with no block entity (a lava cauldron), taking only known contents; a known changed block
+     *       still holding unknown contents with EMC is kept, so they stay where they are;
+     *   <li>value: every known changed position with EMC, a block entity or a known fluid source with EMC;
      *   <li>remove: those positions, with no drops and no neighbour updates;
-     *   <li>fluid sources: changed positions still holding a valued fluid source (e.g. leaked into the margin);
-     *   <li>entities: dropped items already in Knowledge, and value-holding entities that weren't there at Run start.
+     *   <li>fluid sources: known changed positions still holding a known valued fluid source (e.g. leaked into the
+     *       margin);
+     *   <li>entities: known dropped items, and known value-holding entities that weren't there at Run start.
      * </ol>
      *
      * @return the EMC value of everything swept, items and fluids
      */
     public static EmcCredit sweep(MinecraftServer server) {
-        EmcCredit credit = new EmcCredit();
+        EmcCredit credit = EmcCredit.learnedOnly(server);
         RunSnapshotData snapshot = RunSnapshotData.get(server);
         RunArea area = snapshot.area;
         if (area == null) return credit;
         ServerLevel level = server.overworld();
 
         List<BlockPos> changed = changedPositions(level, snapshot, area);
-        Set<BlockPos> changedSet = new HashSet<>(changed);
+        Set<BlockPos> known = new HashSet<>();
+        for (BlockPos pos : changed) {
+            if (isKnown(level, pos, credit)) known.add(pos);
+        }
+        Set<BlockPos> holdingUnknown = new HashSet<>();
         for (BlockEntity blockEntity : blockEntities(level, snapshot, area)) {
             BlockPos pos = blockEntity.getBlockPos();
-            SweptContents.drain(level, pos, blockEntity, changedSet.contains(pos), credit);
+            if (SweptContents.drain(level, pos, blockEntity, known.contains(pos), credit)) holdingUnknown.add(pos);
         }
         for (BlockPos pos : changed) {
-            if (level.getBlockEntity(pos) == null) SweptContents.drain(level, pos, null, true, credit);
+            if (level.getBlockEntity(pos) == null && SweptContents.drain(level, pos, null, known.contains(pos), credit)) {
+                holdingUnknown.add(pos);
+            }
         }
+        known.removeAll(holdingUnknown);
         List<BlockPos> swept = new ArrayList<>();
         for (BlockPos pos : changed) {
+            if (!known.contains(pos)) continue;
             BlockState state = level.getBlockState(pos);
             BlockEntity blockEntity = level.getBlockEntity(pos);
-            BigInteger value = value(level, pos, state, blockEntity);
+            ItemStack form = form(level, pos, state);
+            BigInteger value = form.isEmpty() ? BigInteger.ZERO : value(level, pos, state, blockEntity);
             FluidState fluid = state.getFluidState();
             boolean valuedSource = fluid.isSource() && FluidEmc.hasValue(fluid.getType());
             if (value.signum() <= 0 && blockEntity == null && !valuedSource) continue;
-            credit.addItem(new ItemStack(state.getBlock().asItem()), value);
+            credit.addItem(form, value);
             if (valuedSource) credit.addFluid(fluid.getType(), FluidType.BUCKET_VOLUME);
             swept.add(pos);
         }
         for (BlockPos pos : swept) remove(level, pos);
-        sweepFluidSources(level, changed, credit);
+        sweepFluidSources(level, changed, holdingUnknown, credit);
         sweepEntities(level, snapshot, area, credit);
         snapshot.clear();
         return credit;
+    }
+
+    /**
+     * Whether the sweep may take the changed position: its block's item form is in Knowledge, or, for a block with no
+     * item form (a fluid block), it holds a known fluid source with EMC. A position holding an unknown fluid source with
+     * EMC is never known, whatever the block.
+     */
+    private static boolean isKnown(ServerLevel level, BlockPos pos, EmcCredit credit) {
+        BlockState state = level.getBlockState(pos);
+        FluidState fluid = state.getFluidState();
+        boolean valuedSource = fluid.isSource() && FluidEmc.hasValue(fluid.getType());
+        if (valuedSource && !credit.acceptsFluid(fluid.getType())) return false;
+        ItemStack form = form(level, pos, state);
+        return form.isEmpty() ? valuedSource : credit.accepts(form);
+    }
+
+    /** A block's item form: its item, else its pick-block stack (a lava cauldron's is a cauldron); empty if it has none. */
+    private static ItemStack form(ServerLevel level, BlockPos pos, BlockState state) {
+        ItemStack form = new ItemStack(state.getBlock().asItem());
+        return form.isEmpty() ? state.getBlock().getCloneItemStack(level, pos, state) : form;
     }
 
     /** Every block entity in the swept chunks, in any order; a copy, so removing them while iterating is safe. */
@@ -125,25 +161,29 @@ public final class PrestigeSweep {
     }
 
     /**
-     * Credits and removes the changed positions still holding a fluid source with an EMC value ({@link FluidEmc}), such
-     * as lava leaked into the margin. Runs after the remove phase, reading the live world, so a position an earlier
-     * phase already swept (now air) is never credited twice. The value phase already takes every changed valued source
-     * it sees, so this only catches a source that appeared since (a neighbour's removal can't create one: removal sends
-     * no updates). A source block is 1000 mB.
+     * Credits and removes the known changed positions ({@link #isKnown}) still holding a fluid source with an EMC value
+     * ({@link FluidEmc}), such as lava leaked into the margin. Runs after the remove phase, reading the live world, so a
+     * position an earlier phase already swept (now air) is never credited twice. The value phase already takes every
+     * changed valued source it sees, so this only catches a source that appeared since (a neighbour's removal can't
+     * create one: removal sends no updates). Blocks kept for their unknown contents stay. A source block is 1000 mB.
      */
-    private static void sweepFluidSources(ServerLevel level, List<BlockPos> changed, EmcCredit credit) {
+    private static void sweepFluidSources(ServerLevel level, List<BlockPos> changed, Set<BlockPos> holdingUnknown,
+                                          EmcCredit credit) {
         for (BlockPos pos : changed) {
             FluidState fluid = level.getFluidState(pos);
             if (!fluid.isSource() || !FluidEmc.hasValue(fluid.getType())) continue;
+            if (holdingUnknown.contains(pos) || !isKnown(level, pos, credit)) continue;
             credit.addFluid(fluid.getType(), FluidType.BUCKET_VOLUME);
             remove(level, pos);
         }
     }
 
     /**
-     * Credits and removes entities in the swept chunks (entities phase, #31): every dropped item the world's Knowledge
-     * holds, whenever it appeared (an unknown one was never a player's: it is left, uncredited), and every other entity holding value (item form plus contents) that wasn't there at Run start, such as a chest
-     * minecart, item frame or armor stand placed during the Run. Credits them to {@code credit}.
+     * Credits and removes entities in the swept chunks (entities phase, #31): every dropped item {@code credit} accepts,
+     * whenever it appeared, and every other entity holding value (item form plus contents) whose item form it accepts
+     * and that wasn't there at Run start, such as a chest minecart, item frame or armor stand placed during the Run. An
+     * unknown one (a mob's drop, a drowned's trident) was never a player's and is left alone. An accepted entity's
+     * contents are credited whole.
      */
     private static void sweepEntities(ServerLevel level, RunSnapshotData snapshot, RunArea area, EmcCredit credit) {
         // Entities are only seen in accessible chunks: hold the swept chunks ticking while collecting them.
@@ -157,16 +197,12 @@ public final class PrestigeSweep {
         for (Entity entity : inBox) {
             if (entity.isRemoved()) continue;
             if (entity instanceof ItemEntity item) {
-                // Anything a player held is in Knowledge (pickup, the inventory scan); an unknown item on the ground
-                // was dropped by the world (a mob, leaf decay, a chicken) and is left alone, undiscovered.
-                if (!WorldEmc.knows(level.getServer(), item.getItem())) continue;
+                if (!credit.accepts(item.getItem())) continue;
                 credit.addItem(item.getItem());
             } else {
                 if (snapshot.entities.contains(entity.getUUID()) || !isSweepable(entity)) continue;
-                // Same rule as items: a player placed what they held, so an unknown entity (a drowned's trident) is
-                // the world's own.
                 ItemStack form = form(entity);
-                if (form.isEmpty() || !WorldEmc.knows(level.getServer(), form)) continue;
+                if (!credit.accepts(form)) continue;
                 BigInteger value = entityValue(entity);
                 if (value.signum() <= 0) continue;
                 // Discarding a container entity spills its contents: they are credited, so empty it first.

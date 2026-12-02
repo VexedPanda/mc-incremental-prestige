@@ -61,6 +61,7 @@ public class CandidateAreaGameTests {
             List<Component> messages = new ArrayList<>();
             ServerPlayer player = GameTests.joinedRecordingPlayer(helper, "chooser", messages);
             try {
+                WorldEmc.learn(server, new ItemStack(Items.DIAMOND));
                 player.getEnderChestInventory().setItem(0, new ItemStack(Items.DIAMOND, 5));
                 List<RunArea> visited = RunAreas.visited(server);
                 BlockPos before = player.blockPosition();

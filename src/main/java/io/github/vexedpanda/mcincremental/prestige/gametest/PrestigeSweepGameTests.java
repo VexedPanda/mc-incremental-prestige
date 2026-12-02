@@ -1,6 +1,7 @@
 package io.github.vexedpanda.mcincremental.prestige.gametest;
 
 import java.math.BigInteger;
+import java.util.List;
 import java.util.Optional;
 
 import io.github.vexedpanda.mcincremental.prestige.McIncrementalPrestige;
@@ -29,9 +30,11 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.ItemLike;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.CropBlock;
 import net.minecraft.world.level.block.FenceBlock;
+import net.minecraft.world.level.material.Fluids;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
@@ -39,7 +42,8 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
  * The Prestige sweep of placed and changed blocks (ADR-0007), driven through {@code /prestige}. Each test Prestiges
  * once to start a Run in a fresh Run area, changes that area, then Prestiges again and checks what the sweep removed,
  * kept and credited. Nothing ticks between the two Prestiges, so the world changes only where the test changes it.
- * A Prestige moves the border and every player, so each test has its own batch.
+ * A Prestige moves the border and every player, so each test has its own batch. The sweep takes only what the world's
+ * Knowledge holds, which is shared by every test: each test {@linkplain #learn learns} what it expects swept.
  */
 @GameTestHolder(McIncrementalPrestige.MODID)
 @PrefixGameTestTemplate(false)
@@ -52,6 +56,7 @@ public class PrestigeSweepGameTests {
                 .thenWaitUntil(() -> GameTests.assertEmcMapBuilt(helper))
                 .thenExecute(() -> PrestigeGameTests.withWorldRestored(helper, () -> {
                     BlockPos pos = surface(helper, startRun(helper));
+                    learn(helper, Items.DIAMOND_BLOCK);
                     level(helper).setBlockAndUpdate(pos, Blocks.DIAMOND_BLOCK.defaultBlockState());
                     BigInteger before = WorldEmc.balance(server);
 
@@ -87,6 +92,7 @@ public class PrestigeSweepGameTests {
                     // again so they are part of the Run area's original terrain.
                     RunSnapshots.take(server, area);
                     // Control: the same valuable block placed during the Run is swept.
+                    learn(helper, Items.AMETHYST_BLOCK);
                     level.setBlockAndUpdate(placed, Blocks.AMETHYST_BLOCK.defaultBlockState());
                     BigInteger before = WorldEmc.balance(server);
 
@@ -104,7 +110,7 @@ public class PrestigeSweepGameTests {
     }
 
     @GameTest(template = GameTests.EMPTY_TEMPLATE, batch = "sweep_natural", timeoutTicks = 400)
-    public static void naturalChangesAreKeptAndNotDiscovered(GameTestHelper helper) {
+    public static void naturalChangesAreKeptEvenWhenKnown(GameTestHelper helper) {
         GameTests.rebuildEmcMap(helper);
         MinecraftServer server = helper.getLevel().getServer();
         helper.startSequence()
@@ -128,9 +134,9 @@ public class PrestigeSweepGameTests {
                     level.setBlockAndUpdate(ice, Blocks.WATER.defaultBlockState());
                     // As if the dirt, lava pool and water were there when the Run started.
                     RunSnapshots.take(server, area);
-                    Item[] natural = {Items.SNOW, Items.BROWN_MUSHROOM, Items.GRASS_BLOCK, Items.OBSIDIAN, Items.ICE,
-                            Items.SUGAR_CANE, Items.LARGE_AMETHYST_BUD};
-                    for (Item item : natural) WorldEmc.forget(server, new ItemStack(item));
+                    // Known, so that only the natural change rule keeps them.
+                    learn(helper, Items.SNOW, Items.BROWN_MUSHROOM, Items.GRASS_BLOCK, Items.OBSIDIAN, Items.ICE,
+                            Items.SUGAR_CANE, Items.LARGE_AMETHYST_BUD);
                     BigInteger before = WorldEmc.balance(server);
 
                     // What the world does by itself during a Run: snowfall, mushroom and grass spread, water flowing
@@ -151,15 +157,8 @@ public class PrestigeSweepGameTests {
                         helper.assertFalse(level.getBlockState(pos).isAir(),
                                 "A natural change should be kept at " + pos + ", found " + level.getBlockState(pos));
                     }
-                    for (Item item : natural) {
-                        if (item == Items.GRASS_BLOCK) continue; // the placed one discovers it
-                        helper.assertFalse(WorldEmc.knows(server, new ItemStack(item)),
-                                "A natural change should not discover " + item);
-                    }
                     helper.assertTrue(level.getBlockState(placed).isAir(),
                             "The placed grass block should be swept, found " + level.getBlockState(placed));
-                    helper.assertTrue(WorldEmc.knows(server, new ItemStack(Items.GRASS_BLOCK)),
-                            "The placed grass block should be discovered");
                     assertCredited(helper, before, grassEmc);
                 }))
                 .thenSucceed();
@@ -184,6 +183,7 @@ public class PrestigeSweepGameTests {
                     level.setBlockAndUpdate(fence, Blocks.OAK_FENCE.defaultBlockState());
                     // As if the farm and fence were there when the Run started (e.g. a village).
                     RunSnapshots.take(server, area);
+                    learn(helper, Items.OAK_FENCE, Items.WHEAT_SEEDS);
                     BigInteger before = WorldEmc.balance(server);
 
                     level.setBlockAndUpdate(crop, ((CropBlock) Blocks.WHEAT).getStateForAge(7));
@@ -236,7 +236,7 @@ public class PrestigeSweepGameTests {
                     long barrelEmc = IEMCProxy.INSTANCE.getValue(EmcBarrels.ITEM.get());
                     helper.assertTrue(barrelEmc > 0, "The EMC barrel needs an EMC value for this test to mean anything");
                     WorldEmc.addEmc(server, 1_000_000);
-                    WorldEmc.learn(server, new ItemStack(Items.DIAMOND));
+                    learn(helper, Items.DIAMOND, EmcBarrels.ITEM.get());
                     BlockPos pos = surface(helper, startRun(helper));
                     ServerLevel level = level(helper);
                     level.setBlockAndUpdate(pos, EmcBarrels.BLOCK.get().defaultBlockState());
@@ -262,6 +262,7 @@ public class PrestigeSweepGameTests {
                 .thenExecute(() -> PrestigeGameTests.withWorldRestored(helper, () -> {
                     long intakeEmc = IEMCProxy.INSTANCE.getValue(EmcIntakes.ITEM.get());
                     helper.assertTrue(intakeEmc > 0, "The EMC intake needs an EMC value for this test to mean anything");
+                    learn(helper, EmcIntakes.ITEM.get());
                     BlockPos pos = surface(helper, startRun(helper));
                     ServerLevel level = level(helper);
                     level.setBlockAndUpdate(pos, EmcIntakes.BLOCK.get().defaultBlockState());
@@ -286,7 +287,7 @@ public class PrestigeSweepGameTests {
                     BlockPos pos = surface(helper, startRun(helper));
                     ServerLevel level = level(helper);
                     // A player held diamonds, so they are known; nobody ever held an egg.
-                    WorldEmc.learn(server, new ItemStack(Items.DIAMOND));
+                    learn(helper, Items.DIAMOND);
                     WorldEmc.forget(server, new ItemStack(Items.EGG));
                     ItemEntity dropped = new ItemEntity(level, pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5,
                             new ItemStack(Items.DIAMOND, 3));
@@ -315,6 +316,7 @@ public class PrestigeSweepGameTests {
             BlockPos middle = surface(helper, area);
             BlockPos leaked = new BlockPos(area.maxBlockX() + 8, middle.getY(), middle.getZ());
             ServerLevel level = level(helper);
+            WorldEmc.learnFluid(server, Fluids.LAVA);
             level.setBlockAndUpdate(leaked, Blocks.LAVA.defaultBlockState());
             BigInteger before = WorldEmc.balance(server);
 
@@ -344,9 +346,7 @@ public class PrestigeSweepGameTests {
                     BlockPos pos = surface(helper, startRun(helper));
                     ServerLevel level = level(helper);
                     // Players placed them, so they held them: they are known.
-                    for (Item item : new Item[] {Items.CHEST_MINECART, Items.ITEM_FRAME, Items.ARMOR_STAND}) {
-                        WorldEmc.learn(server, new ItemStack(item));
-                    }
+                    learn(helper, Items.CHEST_MINECART, Items.ITEM_FRAME, Items.ARMOR_STAND);
                     MinecartChest minecart = new MinecartChest(level, pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5);
                     minecart.setItem(0, new ItemStack(Items.DIAMOND, 2));
                     ItemFrame itemFrame = new ItemFrame(level, pos.east(2), Direction.UP);
@@ -392,7 +392,7 @@ public class PrestigeSweepGameTests {
                     // As if they were there when the Run started (e.g. a mineshaft's chest minecart).
                     RunSnapshots.take(server, area);
                     // Control: the same item frame placed during the Run is swept.
-                    WorldEmc.learn(server, new ItemStack(Items.ITEM_FRAME));
+                    learn(helper, Items.ITEM_FRAME);
                     ItemFrame placed = new ItemFrame(level, pos.east(4), Direction.UP);
                     placed.setItem(new ItemStack(Items.DIAMOND), false);
                     helper.assertTrue(level.addFreshEntity(placed), "The placed item frame should spawn");
@@ -417,6 +417,74 @@ public class PrestigeSweepGameTests {
                     }
                 }))
                 .thenSucceed();
+    }
+
+    @GameTest(template = GameTests.EMPTY_TEMPLATE, batch = "sweep_unknown", timeoutTicks = 400)
+    public static void unknownBlocksItemsAndFluidsAreLeftInPlaceUncredited(GameTestHelper helper) {
+        GameTests.rebuildEmcMap(helper);
+        MinecraftServer server = helper.getLevel().getServer();
+        helper.startSequence()
+                .thenWaitUntil(() -> GameTests.assertEmcMapBuilt(helper))
+                .thenExecute(() -> PrestigeGameTests.withWorldRestored(helper, () -> {
+                    long chestEmc = IEMCProxy.INSTANCE.getValue(Items.CHEST);
+                    helper.assertTrue(chestEmc > 0, "Chests need an EMC value for this test to mean anything");
+                    RunArea area = startRun(helper);
+                    ServerLevel level = level(helper);
+                    BlockPos middle = surface(helper, area);
+                    BlockPos knownBlock = middle, unknownBlock = middle.east(2), unknownLava = middle.east(4);
+                    // The chests are in the sweep margin, past the Run area the Prestige's Discovery scan reads, so
+                    // their unknown contents stay unknown.
+                    BlockPos keptChest = new BlockPos(area.maxBlockX() + 8, middle.getY(), middle.getZ());
+                    BlockPos sweptChest = keptChest.south(2);
+                    learn(helper, Items.DIAMOND_BLOCK, Items.CHEST, Items.DIAMOND);
+                    // Nobody ever held an emerald, an emerald block or lava.
+                    ItemStack emerald = new ItemStack(Items.EMERALD), emeraldBlock = new ItemStack(Items.EMERALD_BLOCK);
+                    WorldEmc.forget(server, emerald);
+                    WorldEmc.forget(server, emeraldBlock);
+                    WorldEmc.forgetFluid(server, Fluids.LAVA);
+                    try {
+                        level.setBlockAndUpdate(knownBlock, Blocks.DIAMOND_BLOCK.defaultBlockState());
+                        level.setBlockAndUpdate(unknownBlock, Blocks.EMERALD_BLOCK.defaultBlockState());
+                        level.setBlockAndUpdate(unknownLava, Blocks.LAVA.defaultBlockState());
+                        level.setBlockAndUpdate(keptChest, Blocks.CHEST.defaultBlockState());
+                        level.setBlockAndUpdate(sweptChest, Blocks.CHEST.defaultBlockState());
+                        PrestigeSweepInventoryGameTests.container(level, keptChest).setItem(0, new ItemStack(Items.DIAMOND, 2));
+                        PrestigeSweepInventoryGameTests.container(level, keptChest).setItem(1, emerald.copyWithCount(3));
+                        PrestigeSweepInventoryGameTests.container(level, sweptChest).setItem(0, new ItemStack(Items.DIAMOND));
+                        BigInteger before = WorldEmc.balance(server);
+
+                        PrestigeGameTests.runPrestigeAndChoose(helper);
+
+                        helper.assertTrue(level.getBlockState(knownBlock).isAir(), "The known diamond block should be swept");
+                        helper.assertTrue(level.getBlockState(sweptChest).isAir(), "The chest of known items should be swept");
+                        helper.assertTrue(level.getBlockState(unknownBlock).is(Blocks.EMERALD_BLOCK),
+                                "The unknown emerald block should be left, found " + level.getBlockState(unknownBlock));
+                        helper.assertTrue(level.getFluidState(unknownLava).isSource(),
+                                "The unknown lava source should be left, found " + level.getBlockState(unknownLava));
+                        helper.assertTrue(level.getBlockState(keptChest).is(Blocks.CHEST),
+                                "A chest holding an unknown item should be kept, found " + level.getBlockState(keptChest));
+                        var kept = PrestigeSweepInventoryGameTests.container(level, keptChest);
+                        helper.assertTrue(kept.getItem(0).isEmpty(), "Its known diamonds should be taken, found " + kept.getItem(0));
+                        helper.assertTrue(kept.getItem(1).is(Items.EMERALD) && kept.getItem(1).getCount() == 3,
+                                "Its unknown emeralds should stay where they are, found " + kept.getItem(1));
+                        helper.assertFalse(WorldEmc.knows(server, emerald), "The sweep should not discover emeralds");
+                        helper.assertFalse(WorldEmc.knows(server, emeraldBlock), "The sweep should not discover emerald blocks");
+                        helper.assertFalse(WorldEmc.knowsFluid(server, Fluids.LAVA), "The sweep should not discover lava");
+                        // ProjectE's default value for a diamond: 8192; the kept chest itself is not credited.
+                        assertCredited(helper, before, diamondBlockEmc(helper) + chestEmc + 3 * 8192L);
+                    } finally {
+                        for (BlockPos pos : List.of(unknownBlock, unknownLava, keptChest)) {
+                            level.removeBlockEntity(pos);
+                            level.setBlock(pos, Blocks.AIR.defaultBlockState(), 2);
+                        }
+                    }
+                }))
+                .thenSucceed();
+    }
+
+    /** Puts each item in the world's Knowledge, as a player holding it does: the sweep takes only what is known. */
+    static void learn(GameTestHelper helper, ItemLike... items) {
+        for (ItemLike item : items) WorldEmc.learn(helper.getLevel().getServer(), new ItemStack(item));
     }
 
     /** Prestiges to start a Run in a new Run area and returns it. */
