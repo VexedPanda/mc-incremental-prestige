@@ -43,7 +43,7 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
- * A Prestige is two steps: {@code /prestige} sweeps and converts, then offers 3 Candidate areas; {@code /prestige
+ * A Prestige is two steps: {@code /prestige} sweeps and converts ender chests, then offers 3 Candidate areas; {@code /prestige
  * choose <n>} starts the Run in candidate n's area. Each test Prestiges, so each has its own batch.
  */
 @GameTestHolder(McIncrementalPrestige.MODID)
@@ -56,7 +56,7 @@ public class CandidateAreaGameTests {
             List<Component> messages = new ArrayList<>();
             ServerPlayer player = GameTests.joinedRecordingPlayer(helper, "chooser", messages);
             try {
-                player.getInventory().add(new ItemStack(Items.DIAMOND, 5));
+                player.getEnderChestInventory().setItem(0, new ItemStack(Items.DIAMOND, 5));
                 List<RunArea> visited = RunAreas.visited(server);
                 BlockPos before = player.blockPosition();
 
@@ -67,8 +67,8 @@ public class CandidateAreaGameTests {
                 helper.assertTrue(RunAreas.visited(server).equals(visited), "No Run should start before a choice");
                 helper.assertTrue(player.blockPosition().equals(before),
                         "The player should stay where they were, " + before + ", got " + player.blockPosition());
-                helper.assertTrue(player.getInventory().countItem(Items.DIAMOND) == 0,
-                        "The inventory should be converted at the Prestige, not at the choice");
+                helper.assertTrue(player.getEnderChestInventory().isEmpty(),
+                        "The ender chest should be converted at the Prestige, not at the choice");
                 for (int n = 1; n <= 3; n++) {
                     helper.assertTrue(candidateLine(messages, n) != null,
                             "Candidate area " + n + " should be listed in chat, got " + messages);
@@ -187,7 +187,7 @@ public class CandidateAreaGameTests {
                 helper.assertTrue(RunAreas.runNumber(server) == runs + 1, "Exactly one Run should start");
                 helper.assertTrue(second.contains(player.blockPosition()),
                         "The player at " + player.blockPosition() + " should be in the chosen area " + second);
-                PrestigeGameTests.assertHoldsOnlyOneTablet(helper, player);
+                PrestigeGameTests.assertHoldsOneTablet(helper, player);
                 helper.assertTrue(CandidateAreas.offered(server).isEmpty(), "No candidates should be offered once chosen");
             } finally {
                 player.discard();
@@ -225,16 +225,16 @@ public class CandidateAreaGameTests {
                     try {
                         List<RunArea> visited = RunAreas.visited(server);
                         PrestigeGameTests.runPrestigeCommand(helper);
-                        // Whatever a player holds now would be converted by a second sweep.
-                        player.getInventory().add(new ItemStack(Items.DIAMOND, 2));
+                        // Whatever a player's ender chest holds now would be converted by a second sweep.
+                        player.getEnderChestInventory().setItem(0, new ItemStack(Items.DIAMOND, 2));
                         BigInteger balance = WorldEmc.balance(server);
 
                         PrestigeGameTests.runPrestigeCommand(helper);
 
                         helper.assertTrue(CandidateAreas.offered(server).size() == 3,
                                 "A re-roll should offer 3 candidates, got " + CandidateAreas.offered(server));
-                        helper.assertTrue(player.getInventory().countItem(Items.DIAMOND) == 2,
-                                "A re-roll should not convert inventories again");
+                        helper.assertTrue(player.getEnderChestInventory().countItem(Items.DIAMOND) == 2,
+                                "A re-roll should not convert ender chests again");
                         helper.assertTrue(WorldEmc.balance(server).equals(balance),
                                 "A re-roll should credit nothing: " + balance + ", got " + WorldEmc.balance(server));
                         helper.assertTrue(RunAreas.visited(server).equals(visited), "A re-roll should start no Run");

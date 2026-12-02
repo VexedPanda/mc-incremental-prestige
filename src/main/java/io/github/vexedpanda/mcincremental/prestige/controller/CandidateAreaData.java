@@ -25,7 +25,7 @@ import net.minecraft.world.level.saveddata.SavedData;
 
 /**
  * The world's choosing state: the Candidate areas offered since the last Prestige, grouped by dimension (none outside
- * a choice), and the players whose inventory that Prestige has already converted. Saved with the overworld, so a
+ * a choice), and the players whose ender chest that Prestige has already converted. Saved with the overworld, so a
  * restart mid-choice keeps both.
  *
  * <p>NBT: {@code groups}, a list (in group order) of {@code {dimension: "minecraft:overworld", candidates: [{centre:
@@ -49,7 +49,10 @@ final class CandidateAreaData extends SavedData {
      * when no choice is pending.
      */
     final Map<ResourceKey<Level>, List<CandidateArea>> groups = new LinkedHashMap<>();
-    /** Players converted by the pending Prestige: online at its sweep, or since joined while the choice is pending. */
+    /**
+     * Players whose ender chest the pending Prestige converted: online at its sweep, or since joined while the choice is
+     * pending.
+     */
     final Set<UUID> converted = new HashSet<>();
 
     static CandidateAreaData get(MinecraftServer server) {

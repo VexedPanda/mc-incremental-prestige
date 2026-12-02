@@ -39,7 +39,7 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
- * Prestige: item, command, inventory wipe, new Run area and world border. A Prestige moves every player in the world
+ * Prestige: item, command, inventories kept, new Run area and world border. A Prestige moves every player in the world
  * and the world border, so each test that runs one has its own batch (batches run one after another).
  */
 @GameTestHolder(McIncrementalPrestige.MODID)
@@ -57,8 +57,8 @@ public class PrestigeGameTests {
         helper.succeed();
     }
 
-    @GameTest(template = GameTests.EMPTY_TEMPLATE, batch = "prestige_wipe", timeoutTicks = 400)
-    public static void prestigeWipesInventoryAndKeepsKnowledgeAndEmc(GameTestHelper helper) {
+    @GameTest(template = GameTests.EMPTY_TEMPLATE, batch = "prestige_keep", timeoutTicks = 400)
+    public static void prestigeKeepsInventoryKnowledgeAndEmc(GameTestHelper helper) {
         GameTests.rebuildEmcMap(helper);
         MinecraftServer server = helper.getLevel().getServer();
         helper.startSequence()
@@ -77,12 +77,14 @@ public class PrestigeGameTests {
 
                     runPrestigeAndChoose(helper);
 
-                    assertHoldsOnlyOneTablet(helper, player);
-                    helper.assertTrue(player.containerMenu.getCarried().isEmpty(), "Carried stack should be wiped");
-                    // The balance only grows, by what the inventory converts into.
-                    helper.assertTrue(WorldEmc.balance(server).compareTo(balance) > 0,
-                            "EMC balance should be kept and grow: " + balance + ", got " + WorldEmc.balance(server));
-                    // Kept, and only grows: the converted inventory is discovered (pack ADR-0009).
+                    helper.assertTrue(player.getInventory().countItem(Items.DIAMOND) == 5, "The diamonds should be kept");
+                    helper.assertTrue(player.getInventory().armor.get(0).is(Items.IRON_BOOTS), "The boots should be kept");
+                    helper.assertTrue(player.getInventory().offhand.get(0).is(Items.TORCH), "The offhand should be kept");
+                    helper.assertTrue(player.containerMenu.getCarried().is(Items.STICK), "The carried stack should be kept");
+                    assertHoldsOneTablet(helper, player);
+                    // Nothing in the Run area or the ender chest, and the inventory is not credited.
+                    helper.assertTrue(WorldEmc.balance(server).equals(balance),
+                            "EMC balance should be kept unchanged: " + balance + ", got " + WorldEmc.balance(server));
                     helper.assertTrue(WorldEmc.knowledge(server).containsAll(knowledge), "Knowledge should be kept");
                     helper.assertTrue(WorldEmcGameTests.knowledge(player).getEmc().equals(WorldEmc.balance(server)),
                             "The player should still see the world balance");
@@ -91,36 +93,40 @@ public class PrestigeGameTests {
                 .thenSucceed();
     }
 
-    @GameTest(template = GameTests.EMPTY_TEMPLATE, batch = "prestige_convert_inventory", timeoutTicks = 400)
-    public static void prestigeConvertsAnOnlinePlayersWholeInventoryIntoEmc(GameTestHelper helper) {
+    @GameTest(template = GameTests.EMPTY_TEMPLATE, batch = "prestige_keep_inventory", timeoutTicks = 400)
+    public static void prestigeKeepsAnOnlinePlayersWholeInventoryAndCreditsOnlyTheirEnderChest(GameTestHelper helper) {
         GameTests.rebuildEmcMap(helper);
         MinecraftServer server = helper.getLevel().getServer();
         helper.startSequence()
                 .thenWaitUntil(() -> GameTests.assertEmcMapBuilt(helper))
                 .thenExecute(() -> withWorldRestored(helper, () -> {
-                    // Joining gives the starting tablet, which stays in the inventory: it is worth 0 EMC.
-                    ServerPlayer player = GameTests.joinedPlayer(helper, "converter");
+                    ServerPlayer player = GameTests.joinedPlayer(helper, "keeper");
                     try {
                         player.getInventory().add(new ItemStack(Items.DIAMOND, 5));
                         player.getInventory().armor.set(3, new ItemStack(Items.GOLDEN_HELMET));
                         player.getInventory().offhand.set(0, new ItemStack(Items.GOLD_INGOT));
                         player.inventoryMenu.getCraftSlots().setItem(0, new ItemStack(Items.IRON_INGOT, 3));
                         player.containerMenu.setCarried(new ItemStack(Items.DIAMOND));
+                        player.getEnderChestInventory().setItem(0, new ItemStack(Items.GOLD_INGOT));
                         helper.assertTrue(player.getInventory().countItem(StartingItemsGameTests.tablet()) == 1,
                                 "The player should hold the starting tablet before the Prestige");
                         BigInteger before = WorldEmc.balance(server);
 
                         runPrestigeAndChoose(helper);
 
-                        // Diamond 8192, gold ingot 2048, iron ingot 256 (ProjectE defaults); golden helmet 1000 and
-                        // the tablet 0 (test pins).
-                        long expected = 5 * 8192L + 1000 + 2048 + 3 * 256 + 8192;
+                        // Only the ender chest's gold ingot, at 2048 (ProjectE default).
                         BigInteger credit = WorldEmc.balance(server).subtract(before);
-                        helper.assertTrue(credit.equals(BigInteger.valueOf(expected)),
-                                "The whole inventory should be credited at full EMC (" + expected + "), got " + credit);
-                        assertHoldsOnlyOneTablet(helper, player);
-                        helper.assertTrue(player.inventoryMenu.getCraftSlots().isEmpty(), "The crafting grid should be wiped");
-                        helper.assertTrue(player.containerMenu.getCarried().isEmpty(), "The carried stack should be wiped");
+                        helper.assertTrue(credit.equals(BigInteger.valueOf(2048)),
+                                "Only the ender chest should be credited (2048), got " + credit);
+                        helper.assertTrue(player.getEnderChestInventory().isEmpty(), "The ender chest should be emptied");
+                        helper.assertTrue(player.getInventory().countItem(Items.DIAMOND) == 5, "The diamonds should be kept");
+                        helper.assertTrue(player.getInventory().armor.get(3).is(Items.GOLDEN_HELMET), "The helmet should be kept");
+                        helper.assertTrue(player.getInventory().offhand.get(0).is(Items.GOLD_INGOT), "The offhand should be kept");
+                        ItemStack grid = player.inventoryMenu.getCraftSlots().getItem(0);
+                        helper.assertTrue(grid.is(Items.IRON_INGOT) && grid.getCount() == 3,
+                                "The crafting grid should be kept, got " + grid);
+                        helper.assertTrue(player.containerMenu.getCarried().is(Items.DIAMOND), "The carried stack should be kept");
+                        assertHoldsOneTablet(helper, player);
                     } finally {
                         player.discard();
                     }
@@ -128,8 +134,8 @@ public class PrestigeGameTests {
                 .thenSucceed();
     }
 
-    @GameTest(template = GameTests.EMPTY_TEMPLATE, batch = "prestige_convert_open_menu", timeoutTicks = 400)
-    public static void prestigeConvertsWhatAnOpenMenuWouldHandBack(GameTestHelper helper) {
+    @GameTest(template = GameTests.EMPTY_TEMPLATE, batch = "prestige_keep_open_menu", timeoutTicks = 400)
+    public static void prestigeLeavesAnOpenMenuAlone(GameTestHelper helper) {
         GameTests.rebuildEmcMap(helper);
         MinecraftServer server = helper.getLevel().getServer();
         helper.startSequence()
@@ -137,7 +143,6 @@ public class PrestigeGameTests {
                 .thenExecute(() -> withWorldRestored(helper, () -> {
                     ServerPlayer player = GameTests.joinedPlayer(helper, "crafter");
                     try {
-                        // A crafting table menu hands its grid back only with a real level and position.
                         BlockPos table = helper.absolutePos(new BlockPos(2, 1, 2));
                         helper.getLevel().setBlockAndUpdate(table, Blocks.CRAFTING_TABLE.defaultBlockState());
                         player.openMenu(new SimpleMenuProvider((id, inventory, p) -> new CraftingMenu(id, inventory,
@@ -151,13 +156,16 @@ public class PrestigeGameTests {
 
                         runPrestigeAndChoose(helper);
 
-                        // Two iron ingots at 256 and a gold ingot at 2048 (ProjectE defaults); the tablet is 0.
+                        // Checked straight away: vanilla closes the now out-of-reach menu on the player's next tick,
+                        // handing the grid and cursor back into the inventory, which is kept too.
                         BigInteger credit = WorldEmc.balance(server).subtract(before);
-                        helper.assertTrue(credit.equals(BigInteger.valueOf(2 * 256 + 2048)),
-                                "The open crafting grid and the cursor should be credited (2560), got " + credit);
-                        helper.assertTrue(player.containerMenu == player.inventoryMenu, "The menu should be closed");
-                        assertHoldsOnlyOneTablet(helper, player);
-                        helper.assertTrue(player.containerMenu.getCarried().isEmpty(), "The carried stack should be wiped");
+                        helper.assertTrue(credit.signum() == 0, "Nothing should be credited, got " + credit);
+                        helper.assertTrue(player.containerMenu == menu, "The menu should still be open");
+                        ItemStack grid = menu.getSlot(1).getItem();
+                        helper.assertTrue(grid.is(Items.IRON_INGOT) && grid.getCount() == 2,
+                                "The open crafting grid should be kept, got " + grid);
+                        helper.assertTrue(menu.getCarried().is(Items.GOLD_INGOT), "The carried stack should be kept");
+                        assertHoldsOneTablet(helper, player);
                     } finally {
                         player.discard();
                     }
@@ -258,23 +266,30 @@ public class PrestigeGameTests {
             helper.assertTrue(RunAreas.visited(server).size() == runs + 1, "Choosing should start a new Run area");
             RunArea area = RunAreas.current(server).orElseThrow();
             helper.assertTrue(area.contains(player.blockPosition()), "The player should be in the new Run area");
-            assertHoldsOnlyOneTablet(helper, player);
+            assertHoldsOneTablet(helper, player);
+            helper.assertTrue(player.getInventory().countItem(Items.COBBLESTONE) == 10, "The cobblestone should be kept");
+            helper.assertTrue(player.getInventory().countItem(PrestigeItems.PRESTIGE.get()) == 1,
+                    "The Prestige item should be kept");
             player.discard();
         });
         helper.succeed();
     }
 
     @GameTest(template = GameTests.EMPTY_TEMPLATE, batch = "prestige_starting_items", timeoutTicks = 400)
-    public static void afterPrestigeEveryPlayerHoldsExactlyOneTabletAndNothingElse(GameTestHelper helper) {
+    public static void afterPrestigeEveryPlayerKeepsTheirItemsAndHoldsExactlyOneTablet(GameTestHelper helper) {
         withWorldRestored(helper, () -> {
+            // a still holds the tablet joining gave; b has lost theirs, so the choice tops it up.
             ServerPlayer a = GameTests.joinedPlayer(helper, "a");
             ServerPlayer b = GameTests.joinedPlayer(helper, "b");
             a.getInventory().add(new ItemStack(Items.DIAMOND, 5));
-            b.getInventory().add(new ItemStack(StartingItemsGameTests.tablet()));
+            b.getInventory().clearContent();
+            b.getInventory().add(new ItemStack(Items.COBBLESTONE, 10));
 
             runPrestigeAndChoose(helper);
 
-            for (ServerPlayer p : new ServerPlayer[] {a, b}) assertHoldsOnlyOneTablet(helper, p);
+            for (ServerPlayer p : new ServerPlayer[] {a, b}) assertHoldsOneTablet(helper, p);
+            helper.assertTrue(a.getInventory().countItem(Items.DIAMOND) == 5, "a's diamonds should be kept");
+            helper.assertTrue(b.getInventory().countItem(Items.COBBLESTONE) == 10, "b's cobblestone should be kept");
             a.discard();
             b.discard();
         });
@@ -329,15 +344,10 @@ public class PrestigeGameTests {
         helper.succeed();
     }
 
-    /** Main inventory, armour and offhand hold one Transmutation Tablet and nothing else. */
-    static void assertHoldsOnlyOneTablet(GameTestHelper helper, ServerPlayer player) {
-        List<ItemStack> held = new ArrayList<>();
-        for (int i = 0; i < player.getInventory().getContainerSize(); i++) {
-            ItemStack stack = player.getInventory().getItem(i);
-            if (!stack.isEmpty()) held.add(stack);
-        }
-        helper.assertTrue(held.size() == 1 && held.get(0).is(StartingItemsGameTests.tablet()) && held.get(0).getCount() == 1,
-                player.getScoreboardName() + " should hold exactly one Transmutation Tablet, got " + held);
+    /** Main inventory, armour and offhand hold exactly one Transmutation Tablet: a Prestige never adds a duplicate. */
+    static void assertHoldsOneTablet(GameTestHelper helper, ServerPlayer player) {
+        int tablets = player.getInventory().countItem(StartingItemsGameTests.tablet());
+        helper.assertTrue(tablets == 1, player.getScoreboardName() + " should hold exactly one Transmutation Tablet, got " + tablets);
     }
 
     private static final String CONFIRM_KEY = "item.mcincremental_prestige.prestige.confirm";
