@@ -1,6 +1,7 @@
 package io.github.vexedpanda.mcincremental.prestige.gametest;
 
 import static io.github.vexedpanda.mcincremental.prestige.gametest.PrestigeSweepGameTests.assertCredited;
+import static io.github.vexedpanda.mcincremental.prestige.gametest.PrestigeSweepGameTests.learn;
 import static io.github.vexedpanda.mcincremental.prestige.gametest.PrestigeSweepGameTests.level;
 import static io.github.vexedpanda.mcincremental.prestige.gametest.PrestigeSweepGameTests.startRun;
 import static io.github.vexedpanda.mcincremental.prestige.gametest.PrestigeSweepGameTests.surface;
@@ -27,6 +28,7 @@ import net.minecraft.world.level.block.ChestBlock;
 import net.minecraft.world.level.block.entity.ChestBlockEntity;
 import net.minecraft.world.level.block.entity.FurnaceBlockEntity;
 import net.minecraft.world.level.block.state.properties.ChestType;
+import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.level.storage.loot.BuiltInLootTables;
 import net.minecraft.world.phys.AABB;
 import net.neoforged.neoforge.gametest.GameTestHolder;
@@ -36,7 +38,8 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
  * The Prestige sweep of inventories, tanks and fluid sources (VexedPanda/Mc-incremental#30), and the ender chest wipe.
  * Same pattern as {@link PrestigeSweepGameTests}: Prestige to start a Run, change the Run area, Prestige again, check.
  * Expected values are ProjectE's defaults (diamond 8192, iron ingot 256, coal 128) and the GameTest fluid values
- * ({@code src/test/resources/.../fluid_emc/gametest.json}: lava 1500 per 1000 mB, water unlisted).
+ * ({@code src/test/resources/.../fluid_emc/gametest.json}: lava 1500 per 1000 mB, water unlisted). The sweep takes only
+ * what the world's Knowledge holds, so each test learns what it expects swept.
  */
 @GameTestHolder(McIncrementalPrestige.MODID)
 @PrefixGameTestTemplate(false)
@@ -51,6 +54,7 @@ public class PrestigeSweepInventoryGameTests {
                     long chestEmc = IEMCProxy.INSTANCE.getValue(Items.CHEST);
                     long furnaceEmc = IEMCProxy.INSTANCE.getValue(Items.FURNACE);
                     helper.assertTrue(chestEmc > 0 && furnaceEmc > 0, "Chests and furnaces need EMC values");
+                    learn(helper, Items.CHEST, Items.FURNACE, Items.DIAMOND, Items.IRON_INGOT, Items.COAL);
                     RunArea area = startRun(helper);
                     ServerLevel level = level(helper);
                     BlockPos origin = surface(helper, area);
@@ -96,6 +100,8 @@ public class PrestigeSweepInventoryGameTests {
                 .thenExecute(() -> PrestigeGameTests.withWorldRestored(helper, () -> {
                     long cauldronEmc = IEMCProxy.INSTANCE.getValue(Items.CAULDRON);
                     helper.assertTrue(cauldronEmc > 0, "Cauldrons need an EMC value");
+                    learn(helper, Items.CAULDRON);
+                    WorldEmc.learnFluid(server, Fluids.LAVA);
                     ServerLevel level = level(helper);
                     BlockPos origin = surface(helper, startRun(helper));
                     BlockPos source = origin, cauldron = origin.east(3);
@@ -125,6 +131,7 @@ public class PrestigeSweepInventoryGameTests {
                 .thenWaitUntil(() -> GameTests.assertEmcMapBuilt(helper))
                 .thenExecute(() -> PrestigeGameTests.withWorldRestored(helper, () -> {
                     long cauldronEmc = IEMCProxy.INSTANCE.getValue(Items.CAULDRON);
+                    learn(helper, Items.CAULDRON);
                     ServerLevel level = level(helper);
                     BlockPos origin = surface(helper, startRun(helper));
                     BlockPos source = origin, cauldron = origin.east(3);
@@ -170,23 +177,34 @@ public class PrestigeSweepInventoryGameTests {
     }
 
     @GameTest(template = GameTests.EMPTY_TEMPLATE, batch = "sweep_ender_chest", timeoutTicks = 400)
-    public static void enderChestIsCreditedAndEmptied(GameTestHelper helper) {
+    public static void enderChestIsCreditedAndEmptiedOfKnownItems(GameTestHelper helper) {
         GameTests.rebuildEmcMap(helper);
         MinecraftServer server = helper.getLevel().getServer();
         helper.startSequence()
                 .thenWaitUntil(() -> GameTests.assertEmcMapBuilt(helper))
                 .thenExecute(() -> PrestigeGameTests.withWorldRestored(helper, () -> {
                     startRun(helper);
+                    learn(helper, Items.DIAMOND, Items.IRON_INGOT);
+                    // Nobody ever held an emerald.
+                    ItemStack emerald = new ItemStack(Items.EMERALD);
+                    WorldEmc.forget(server, emerald);
                     ServerPlayer player = GameTests.joinedPlayer(helper, "ender");
                     try {
                         player.getEnderChestInventory().setItem(0, new ItemStack(Items.DIAMOND, 3));
+                        player.getEnderChestInventory().setItem(13, emerald.copyWithCount(4));
                         player.getEnderChestInventory().setItem(26, new ItemStack(Items.IRON_INGOT, 10));
                         // The player holds only the starting tablet, worth 0, so the ender chest is the whole credit.
                         BigInteger before = WorldEmc.balance(server);
 
                         PrestigeGameTests.runPrestigeAndChoose(helper);
 
-                        helper.assertTrue(player.getEnderChestInventory().isEmpty(), "The ender chest should be emptied");
+                        ItemStack left = player.getEnderChestInventory().getItem(13);
+                        helper.assertTrue(left.is(Items.EMERALD) && left.getCount() == 4,
+                                "The unknown emeralds should stay in the ender chest, found " + left);
+                        helper.assertTrue(player.getEnderChestInventory().getItem(0).isEmpty()
+                                && player.getEnderChestInventory().getItem(26).isEmpty(),
+                                "The known items should be taken from the ender chest");
+                        helper.assertFalse(WorldEmc.knows(server, emerald), "The emeralds should not be discovered");
                         assertCredited(helper, before, 3 * 8192L + 10 * 256L);
                     } finally {
                         player.discard();

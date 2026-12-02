@@ -8,6 +8,7 @@ import java.util.Optional;
 
 import io.github.vexedpanda.mcincremental.prestige.McIncrementalPrestige;
 import io.github.vexedpanda.mcincremental.prestige.emc.WorldEmc;
+import net.minecraft.world.item.Items;
 import io.github.vexedpanda.mcincremental.prestige.run.RunArea;
 import io.github.vexedpanda.mcincremental.prestige.run.RunAreas;
 import io.github.vexedpanda.mcincremental.prestige.sweep.RunSnapshots;
@@ -45,6 +46,7 @@ public class RunRestartGameTests {
                     BlockPos placed = PrestigeSweepGameTests.surface(helper, area);
                     BlockPos ground = placed.below();
                     BlockState groundState = level.getBlockState(ground);
+                    PrestigeSweepGameTests.learn(helper, Items.DIAMOND_BLOCK);
                     level.setBlockAndUpdate(placed, Blocks.DIAMOND_BLOCK.defaultBlockState());
                     List<RunArea> visited = RunAreas.visited(server);
                     WorldBorder border = level.getWorldBorder();

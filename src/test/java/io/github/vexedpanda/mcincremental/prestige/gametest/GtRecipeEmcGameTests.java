@@ -36,6 +36,7 @@ import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.RecipeHolder;
 import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.material.Fluid;
 import net.minecraft.world.level.material.Fluids;
 import net.neoforged.neoforge.capabilities.Capabilities;
@@ -1023,8 +1024,10 @@ public class GtRecipeEmcGameTests {
                     RunArea area = PrestigeSweepGameTests.startRun(helper);
                     ServerLevel level = PrestigeSweepGameTests.level(helper);
                     BlockPos pos = PrestigeSweepGameTests.surface(helper, area);
-                    level.setBlockAndUpdate(pos, BuiltInRegistries.BLOCK.get(ResourceLocation.parse("gtceu:mv_macerator"))
-                            .defaultBlockState());
+                    Block block = BuiltInRegistries.BLOCK.get(ResourceLocation.parse("gtceu:mv_macerator"));
+                    // The sweep takes only what the world's Knowledge holds.
+                    PrestigeSweepGameTests.learn(helper, block);
+                    level.setBlockAndUpdate(pos, block.defaultBlockState());
                     BigInteger before = WorldEmc.balance(server);
 
                     PrestigeGameTests.runPrestigeAndChoose(helper);
@@ -1072,8 +1075,11 @@ public class GtRecipeEmcGameTests {
                     RunArea area = PrestigeSweepGameTests.startRun(helper);
                     ServerLevel level = PrestigeSweepGameTests.level(helper);
                     BlockPos pos = PrestigeSweepGameTests.surface(helper, area);
-                    level.setBlockAndUpdate(pos, BuiltInRegistries.BLOCK.get(ResourceLocation.parse("gtceu:lv_input_hatch"))
-                            .defaultBlockState());
+                    Block block = BuiltInRegistries.BLOCK.get(ResourceLocation.parse("gtceu:lv_input_hatch"));
+                    // The sweep takes only what the world's Knowledge holds.
+                    PrestigeSweepGameTests.learn(helper, block);
+                    WorldEmc.learnFluid(server, copper);
+                    level.setBlockAndUpdate(pos, block.defaultBlockState());
                     IFluidHandler hatch = level.getCapability(Capabilities.FluidHandler.BLOCK, pos, null);
                     int filled = hatch.fill(new FluidStack(copper, 1000), IFluidHandler.FluidAction.EXECUTE);
                     helper.assertTrue(filled == 1000, "The input hatch should take 1000 mB of molten copper, took " + filled);

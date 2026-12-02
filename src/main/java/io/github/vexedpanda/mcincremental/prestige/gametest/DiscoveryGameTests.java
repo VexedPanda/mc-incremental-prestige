@@ -122,35 +122,58 @@ public class DiscoveryGameTests {
     }
 
     @GameTest(template = GameTests.EMPTY_TEMPLATE, batch = "discovery_sweep", timeoutTicks = 400)
-    public static void everythingThePrestigeSweepConvertsIsDiscovered(GameTestHelper helper) {
+    public static void thePrestigeSweepLeavesUnknownThingsAloneAndDiscoversNothing(GameTestHelper helper) {
         MinecraftServer server = helper.getLevel().getServer();
         GameTests.rebuildEmcMap(helper);
         helper.startSequence()
                 .thenWaitUntil(() -> GameTests.assertEmcMapBuilt(helper))
                 .thenExecute(() -> PrestigeGameTests.withWorldRestored(helper, () -> {
-                    List<ItemStack> converted = List.of(new ItemStack(Items.BLAZE_ROD), new ItemStack(Items.OBSIDIAN));
-                    for (ItemStack stack : converted) forget(helper, stack);
+                    List<ItemStack> unknown = List.of(new ItemStack(Items.BLAZE_ROD), new ItemStack(Items.OBSIDIAN),
+                            new ItemStack(Items.FLINT));
+                    for (ItemStack stack : unknown) forget(helper, stack);
+                    ItemStack scanned = new ItemStack(Items.MAGMA_CREAM);
+                    forget(helper, scanned);
                     forgetFluid(helper, Fluids.LAVA);
+                    WorldEmc.learn(server, new ItemStack(Items.CHEST));
                     ServerLevel level = level(helper);
-                    BlockPos origin = surface(helper, startRun(helper));
-                    // Chest contents, a placed block and a placed fluid source. Not a dropped item nobody held: the
-                    // sweep leaves an unknown item on the ground alone.
-                    forget(helper, new ItemStack(Items.FLINT));
+                    RunArea area = startRun(helper);
+                    BlockPos origin = surface(helper, area);
+                    // Chest contents in the sweep margin (past the Run area the Prestige's Discovery scan reads), a
+                    // placed block, a placed fluid source and a dropped item, none of them known.
+                    BlockPos margin = new BlockPos(area.maxBlockX() + 8, origin.getY(), origin.getZ());
+                    BlockPos obsidian = origin.east(2), lava = origin.east(4);
+                    level.setBlockAndUpdate(margin, Blocks.CHEST.defaultBlockState());
+                    ((Container) level.getBlockEntity(margin)).setItem(0, new ItemStack(Items.BLAZE_ROD, 2));
+                    level.setBlockAndUpdate(obsidian, Blocks.OBSIDIAN.defaultBlockState());
+                    level.setBlockAndUpdate(lava, Blocks.LAVA.defaultBlockState());
+                    ItemEntity flint = new ItemEntity(level, origin.getX() + 0.5, origin.getY(), origin.getZ() - 1.5,
+                            new ItemStack(Items.FLINT, 3));
+                    helper.assertTrue(level.addFreshEntity(flint), "The flint should spawn");
+                    // Control: a chest in the Run area is read by the Prestige's Discovery scan, so its contents are
+                    // known by the time the sweep takes them.
                     level.setBlockAndUpdate(origin, Blocks.CHEST.defaultBlockState());
-                    ((Container) level.getBlockEntity(origin)).setItem(0, new ItemStack(Items.BLAZE_ROD, 2));
-                    level.setBlockAndUpdate(origin.east(2), Blocks.OBSIDIAN.defaultBlockState());
-                    level.setBlockAndUpdate(origin.east(4), Blocks.LAVA.defaultBlockState());
-                    helper.assertTrue(level.addFreshEntity(new ItemEntity(level, origin.getX() + 0.5, origin.getY(),
-                            origin.getZ() - 1.5, new ItemStack(Items.FLINT, 3))), "The flint should spawn");
+                    ((Container) level.getBlockEntity(origin)).setItem(0, scanned.copyWithCount(2));
+                    try {
+                        PrestigeGameTests.runPrestigeCommand(helper);
 
-                    PrestigeGameTests.runPrestigeCommand(helper);
-
-                    for (ItemStack stack : converted) {
-                        helper.assertTrue(WorldEmc.knows(server, stack), "The sweep converted " + stack + ", so it should be discovered");
+                        for (ItemStack stack : unknown) {
+                            helper.assertFalse(WorldEmc.knows(server, stack), "The sweep should not discover " + stack);
+                        }
+                        helper.assertFalse(WorldEmc.knowsFluid(server, Fluids.LAVA), "The sweep should not discover lava");
+                        helper.assertTrue(((Container) level.getBlockEntity(margin)).getItem(0).is(Items.BLAZE_ROD),
+                                "The unknown blaze rods should stay in their chest");
+                        helper.assertTrue(level.getBlockState(obsidian).is(Blocks.OBSIDIAN), "The unknown obsidian should stay");
+                        helper.assertTrue(level.getFluidState(lava).isSource(), "The unknown lava should stay");
+                        helper.assertFalse(flint.isRemoved(), "The unknown flint should stay");
+                        helper.assertTrue(WorldEmc.knows(server, scanned), "The Prestige's scan should discover the Run area chest's contents");
+                        helper.assertTrue(level.getBlockState(origin).isAir(), "The Run area chest of now known items should be swept");
+                    } finally {
+                        flint.discard();
+                        for (BlockPos pos : List.of(margin, obsidian, lava)) {
+                            level.removeBlockEntity(pos);
+                            level.setBlock(pos, Blocks.AIR.defaultBlockState(), 2);
+                        }
                     }
-                    helper.assertTrue(WorldEmc.knowsFluid(server, Fluids.LAVA), "The sweep converted lava, so it should be discovered");
-                    helper.assertFalse(WorldEmc.knows(server, new ItemStack(Items.FLINT)),
-                            "Flint on the ground that nobody held should not be discovered");
                 }))
                 .thenSucceed();
     }

@@ -50,6 +50,7 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
  * test source set; they use it to face the controller, check that the structure formed, and power and tick a machine
  * through a recipe. Contents go in through NeoForge capabilities, as a pipe would. Block EMC values (but the heatproof casing's) are pinned in
  * {@code src/test/resources/.../pe_custom_conversions/gametest.json}; fluid values in {@code fluid_emc/gametest.json}.
+ * The sweep takes only what the world's Knowledge holds, so each test learns what it expects swept.
  */
 @GameTestHolder(McIncrementalPrestige.MODID)
 @PrefixGameTestTemplate(false)
@@ -64,6 +65,11 @@ public class GregTechSweepGameTests {
         helper.startSequence()
                 .thenWaitUntil(() -> GameTests.assertEmcMapBuilt(helper))
                 .thenExecute(() -> PrestigeGameTests.withWorldRestored(helper, () -> {
+                    learnGt(helper, "heatproof_machine_casing", "cupronickel_coil_block", "lv_muffler_hatch",
+                            "lv_input_bus", "lv_output_bus", "lv_input_hatch", "lv_energy_input_hatch",
+                            "maintenance_hatch", "electric_blast_furnace");
+                    PrestigeSweepGameTests.learn(helper, Items.IRON_INGOT, Items.DIAMOND);
+                    WorldEmc.learnFluid(server, Fluids.LAVA);
                     RunArea area = startRun(helper);
                     ServerLevel level = level(helper);
                     BlockPos controller = surface(helper, area);
@@ -108,6 +114,8 @@ public class GregTechSweepGameTests {
         helper.startSequence()
                 .thenWaitUntil(() -> GameTests.assertEmcMapBuilt(helper))
                 .thenExecute(() -> PrestigeGameTests.withWorldRestored(helper, () -> {
+                    learnGt(helper, "lv_electric_furnace");
+                    PrestigeSweepGameTests.learn(helper, Items.IRON_INGOT);
                     RunArea area = startRun(helper);
                     ServerLevel level = level(helper);
                     BlockPos pos = surface(helper, area);
@@ -180,6 +188,8 @@ public class GregTechSweepGameTests {
                 .thenExecute(() -> {
                     restoreWorld[0] = PrestigeGameTests.saveWorld(helper);
                     try {
+                        learnGt(helper, "lv_alloy_smelter");
+                        PrestigeSweepGameTests.learn(helper, Items.COPPER_INGOT, gtItem("tin_ingot"), gtItem("bronze_ingot"));
                         RunArea area = startRun(helper);
                         pos[0] = surface(helper, area);
                         level(helper).setBlockAndUpdate(pos[0], gt("lv_alloy_smelter").defaultBlockState());
@@ -292,6 +302,17 @@ public class GregTechSweepGameTests {
     private static void place(ServerLevel level, BlockPos pos, String id, Direction facing) {
         level.setBlockAndUpdate(pos, gt(id).defaultBlockState());
         MetaMachine.getMachine(level, pos).setFrontFacing(facing);
+    }
+
+    /** Learns the GT blocks {@code ids} (by their item form), as players holding them would. */
+    private static void learnGt(GameTestHelper helper, String... ids) {
+        for (String id : ids) PrestigeSweepGameTests.learn(helper, gt(id));
+    }
+
+    private static Item gtItem(String id) {
+        Item item = BuiltInRegistries.ITEM.get(ResourceLocation.fromNamespaceAndPath("gtceu", id));
+        if (item == Items.AIR) throw new IllegalStateException("No GregTech item gtceu:" + id);
+        return item;
     }
 
     private static Block gt(String id) {
