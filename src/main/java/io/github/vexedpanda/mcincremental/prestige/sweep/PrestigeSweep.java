@@ -43,7 +43,8 @@ import net.neoforged.neoforge.items.IItemHandler;
  * The Prestige sweep (ADR-0007, mod {@code docs/prestige-sweep.md}): diffs the Run area against the world's Run
  * snapshot and turns everything the players placed or changed into EMC at full value, removing it. Untouched natural
  * blocks are kept, and a position whose Block is the same as at Run start counts as unchanged whatever its state (crop
- * age, fence connections, leaf distance, redstone power). Server thread only.
+ * age, fence connections, leaf distance, redstone power). Changes the world makes by itself ({@link NaturalChanges}) count
+ * as unchanged too, so they are neither credited nor discovered. Server thread only.
  */
 public final class PrestigeSweep {
     /** No neighbour updates (no cascades, no popping attached blocks) and no drops. */
@@ -58,7 +59,7 @@ public final class PrestigeSweep {
      * <p>Runs in phases, each finishing before the next starts, so a multiblock is credited whole: nothing is removed
      * (which could drop, void or break-trigger a neighbour's contents) until every inventory has been drained.
      * <ol>
-     *   <li>collect: every position whose Block differs from the snapshot;
+     *   <li>collect: every position whose Block differs from the snapshot, other than by a natural change;
      *   <li>drain: every block entity's item and fluid handlers in the swept area, changed or not, and the handlers of
      *       changed blocks with no block entity (a lava cauldron);
      *   <li>value: every changed position with EMC, a block entity or a fluid source with EMC;
@@ -208,7 +209,10 @@ public final class PrestigeSweep {
         level.setBlock(pos, Blocks.AIR.defaultBlockState(), REMOVE_FLAGS);
     }
 
-    /** Every non-air position whose Block differs from the snapshot's, in the swept chunks. */
+    /**
+     * Every non-air position whose Block differs from the snapshot's, in the swept chunks, except changes the world
+     * makes by itself ({@link NaturalChanges}: grass spreading, snow, mushrooms, lava meeting water).
+     */
     private static List<BlockPos> changedPositions(ServerLevel level, RunSnapshotData snapshot, RunArea area) {
         List<BlockPos> changed = new ArrayList<>();
         int radius = sweptRadius(snapshot, area);
@@ -230,7 +234,9 @@ public final class PrestigeSweep {
                         for (int z = 0; z < 16; z++) {
                             for (int x = 0; x < 16; x++) {
                                 BlockState now = live.getBlockState(x, y, z);
-                                if (now.isAir() || now.getBlock() == old.get(x, y, z).getBlock()) continue;
+                                if (now.isAir()) continue;
+                                BlockState then = old.get(x, y, z);
+                                if (now.getBlock() == then.getBlock() || NaturalChanges.isNatural(then, now)) continue;
                                 changed.add(new BlockPos(SectionPos.sectionToBlockCoord(cx, x),
                                         SectionPos.sectionToBlockCoord(sectionY, y), SectionPos.sectionToBlockCoord(cz, z)));
                             }

@@ -26,6 +26,7 @@ import net.minecraft.world.entity.decoration.ItemFrame;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.vehicle.MinecartChest;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
@@ -98,6 +99,63 @@ public class PrestigeSweepGameTests {
                     helper.assertTrue(level.getBlockState(placed).isAir(),
                             "The amethyst block placed during the Run should be swept, found " + level.getBlockState(placed));
                     assertCredited(helper, before, amethystEmc);
+                }))
+                .thenSucceed();
+    }
+
+    @GameTest(template = GameTests.EMPTY_TEMPLATE, batch = "sweep_natural", timeoutTicks = 400)
+    public static void naturalChangesAreKeptAndNotDiscovered(GameTestHelper helper) {
+        GameTests.rebuildEmcMap(helper);
+        MinecraftServer server = helper.getLevel().getServer();
+        helper.startSequence()
+                .thenWaitUntil(() -> GameTests.assertEmcMapBuilt(helper))
+                .thenExecute(() -> PrestigeGameTests.withWorldRestored(helper, () -> {
+                    long grassEmc = IEMCProxy.INSTANCE.getValue(Items.GRASS_BLOCK);
+                    helper.assertTrue(grassEmc > 0 && IEMCProxy.INSTANCE.getValue(Items.OBSIDIAN) > 0,
+                            "Grass blocks and obsidian need EMC values for this test to mean anything");
+                    RunArea area = startRun(helper);
+                    ServerLevel level = level(helper);
+                    BlockPos snow = surface(helper, area);
+                    BlockPos mushroom = snow.east(2);
+                    BlockPos grass = snow.below().east(4);
+                    BlockPos obsidian = snow.below().east(6);
+                    BlockPos ice = snow.below().east(8);
+                    BlockPos placed = snow.east(10);
+                    level.setBlockAndUpdate(grass, Blocks.DIRT.defaultBlockState());
+                    level.setBlockAndUpdate(obsidian, Blocks.LAVA.defaultBlockState());
+                    level.setBlockAndUpdate(ice, Blocks.WATER.defaultBlockState());
+                    // As if the dirt, lava pool and water were there when the Run started.
+                    RunSnapshots.take(server, area);
+                    Item[] natural = {Items.SNOW, Items.BROWN_MUSHROOM, Items.GRASS_BLOCK, Items.OBSIDIAN, Items.ICE};
+                    for (Item item : natural) WorldEmc.forget(server, new ItemStack(item));
+                    BigInteger before = WorldEmc.balance(server);
+
+                    // What the world does by itself during a Run: snowfall, mushroom and grass spread, water flowing
+                    // onto a lava pool, water freezing.
+                    level.setBlockAndUpdate(snow, Blocks.SNOW.defaultBlockState());
+                    level.setBlockAndUpdate(mushroom, Blocks.BROWN_MUSHROOM.defaultBlockState());
+                    level.setBlockAndUpdate(grass, Blocks.GRASS_BLOCK.defaultBlockState());
+                    level.setBlockAndUpdate(obsidian, Blocks.OBSIDIAN.defaultBlockState());
+                    level.setBlockAndUpdate(ice, Blocks.ICE.defaultBlockState());
+                    // Control: a grass block placed where it couldn't have grown is still swept.
+                    level.setBlockAndUpdate(placed, Blocks.GRASS_BLOCK.defaultBlockState());
+
+                    PrestigeGameTests.runPrestigeAndChoose(helper);
+
+                    for (BlockPos pos : new BlockPos[] {snow, mushroom, grass, obsidian, ice}) {
+                        helper.assertFalse(level.getBlockState(pos).isAir(),
+                                "A natural change should be kept at " + pos + ", found " + level.getBlockState(pos));
+                    }
+                    for (Item item : natural) {
+                        if (item == Items.GRASS_BLOCK) continue; // the placed one discovers it
+                        helper.assertFalse(WorldEmc.knows(server, new ItemStack(item)),
+                                "A natural change should not discover " + item);
+                    }
+                    helper.assertTrue(level.getBlockState(placed).isAir(),
+                            "The placed grass block should be swept, found " + level.getBlockState(placed));
+                    helper.assertTrue(WorldEmc.knows(server, new ItemStack(Items.GRASS_BLOCK)),
+                            "The placed grass block should be discovered");
+                    assertCredited(helper, before, grassEmc);
                 }))
                 .thenSucceed();
     }
