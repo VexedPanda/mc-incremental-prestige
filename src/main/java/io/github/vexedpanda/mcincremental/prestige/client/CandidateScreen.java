@@ -30,7 +30,7 @@ import net.neoforged.neoforge.network.PacketDistributor;
 
 /**
  * The Candidate selection screen (#78): one row of cards per dimension, each card one Candidate area with its biome,
- * GT ore veins (ores new to the world marked, #79) and structures. Clicking a card sends {@link ChooseCandidatePayload}; the server decides whether it
+ * undiscovered natural blocks, GT ore veins (ores new to the world marked, #79) and structures. Clicking a card sends {@link ChooseCandidatePayload}; the server decides whether it
  * counts and closes every screen once a choice is made. Holds no game logic: everything shown comes from the {@link
  * CandidatesPayload}. Doesn't pause the game, so the integrated server keeps handling the choice.
  */
@@ -152,6 +152,11 @@ public class CandidateScreen extends Screen {
         lines.add(Component.translatable(KEY + "structures").withStyle(ChatFormatting.AQUA));
         if (preview.structures().isEmpty()) lines.add(Component.translatable(CandidateAreas.NONE_KEY).withStyle(ChatFormatting.DARK_GRAY));
         for (ResourceLocation structure : preview.structures()) lines.add(structureName(structure));
+        // Last: in a young world it can be long, and a card cut short cuts it rather than the veins.
+        if (!preview.newBlocks().isEmpty()) {
+            lines.add(Component.translatable(KEY + "undiscovered", CandidateAreas.blockNames(preview.newBlocks()))
+                    .withStyle(ChatFormatting.GREEN));
+        }
         return lines;
     }
 

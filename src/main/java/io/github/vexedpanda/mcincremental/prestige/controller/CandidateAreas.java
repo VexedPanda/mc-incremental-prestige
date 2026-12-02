@@ -11,12 +11,14 @@ import java.util.UUID;
 import io.github.vexedpanda.mcincremental.prestige.McIncrementalPrestige;
 import io.github.vexedpanda.mcincremental.prestige.preview.CandidatePreview;
 import io.github.vexedpanda.mcincremental.prestige.preview.CandidatePreviews;
+import io.github.vexedpanda.mcincremental.prestige.preview.NewBlocks;
 import io.github.vexedpanda.mcincremental.prestige.preview.NewOres;
 import io.github.vexedpanda.mcincremental.prestige.preview.OreVein;
 import io.github.vexedpanda.mcincremental.prestige.run.RunArea;
 import io.github.vexedpanda.mcincremental.prestige.run.RunAreas;
 import net.minecraft.ChatFormatting;
 import net.minecraft.Util;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.resources.ResourceKey;
@@ -25,6 +27,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 
 /**
@@ -52,8 +55,8 @@ public final class CandidateAreas {
     /** Chat text for an empty part of a preview. */
     public static final String NONE_KEY = McIncrementalPrestige.MODID + ".candidates.none";
     /**
-     * Chat line for one candidate: its number, its middle's x and z, the biome at its middle, its GT ore veins and its
-     * structures.
+     * Chat line for one candidate: its number, the biome at its middle, its GT ore veins, its structures and its
+     * undiscovered blocks.
      */
     public static final String LINE_KEY = McIncrementalPrestige.MODID + ".candidates.line";
 
@@ -93,13 +96,14 @@ public final class CandidateAreas {
 
     /**
      * Picks {@link #COUNT} fresh Candidate areas per dimension, reads their previews from their generated chunks, marks
-     * what each offers that's new ({@link NewOres}) and offers them, replacing any on offer (a re-roll). Players stay
+     * what each offers that's new ({@link NewOres}) and its undiscovered blocks ({@link NewBlocks}) and offers them, replacing any on offer (a re-roll). Players stay
      * held where they are.
      *
      * <p>Biased towards something new (#79): within each dimension at most one candidate may offer nothing new. While
      * more do, every one of them after the first is replaced by a freshly picked area, until the rule holds or
-     * {@link #MAX_EXTRA_AREAS} more areas have been tried; then the best set found is offered. Waived when no ore of
-     * the dimension is new anywhere ({@link NewOres#anyLeft}). Every area is picked with one random forked at the
+     * {@link #MAX_EXTRA_AREAS} more areas have been tried; then the best set found is offered. A new ore or an
+     * undiscovered block counts as something new. Waived when no ore of the dimension is new anywhere ({@link
+     * NewOres#anyLeft}) and none of the first areas has an undiscovered block (then there is likely none left to find). Every area is picked with one random forked at the
      * start ({@link #pickingRandom}), far from every area already tried, so generating chunks can't change which
      * areas are picked.
      */
@@ -111,7 +115,9 @@ public final class CandidateAreas {
         List<RunArea> tried = new ArrayList<>(RunAreas.candidates(server, COUNT, random, List.of()));
         List<CandidateArea> candidates = new ArrayList<>();
         for (RunArea area : tried) candidates.add(preview(overworld, area, newOres));
-        while (newOres.anyLeft()) {
+        boolean biased = newOres.anyLeft()
+                || candidates.stream().anyMatch(c -> !c.preview().newBlocks().isEmpty());
+        while (biased) {
             List<Integer> surplus = surplusNothingNew(candidates);
             int extra = Math.min(surplus.size(), COUNT + MAX_EXTRA_AREAS - tried.size());
             if (extra <= 0) break;
@@ -137,7 +143,7 @@ public final class CandidateAreas {
     }
 
     private static CandidateArea preview(ServerLevel level, RunArea area, NewOres newOres) {
-        return new CandidateArea(area, newOres.mark(CandidatePreviews.read(level, area)));
+        return new CandidateArea(area, NewBlocks.mark(level.getServer(), newOres.mark(CandidatePreviews.read(level, area))));
     }
 
     /** The positions of the candidates offering nothing new, except the first such one. */
@@ -189,7 +195,7 @@ public final class CandidateAreas {
             for (CandidateArea candidate : group.getValue()) {
                 CandidatePreview preview = candidate.preview();
                 player.sendSystemMessage(Component.translatable(LINE_KEY, ++n, biomeName(preview),
-                        veins(preview), structures(preview)));
+                        veins(preview), structures(preview), undiscovered(preview)));
             }
         }
     }
@@ -223,6 +229,29 @@ public final class CandidateAreas {
     /** "Gold (new)", in green. Public for the selection screen. */
     public static Component newMark(Component name) {
         return Component.translatable(NEW_KEY, name).withStyle(ChatFormatting.GREEN);
+    }
+
+    /** "Clay, Obsidian", in green, or "none". */
+    private static Component undiscovered(CandidatePreview preview) {
+        if (preview.newBlocks().isEmpty()) return Component.translatable(NONE_KEY);
+        return blockNames(preview.newBlocks()).withStyle(ChatFormatting.GREEN);
+    }
+
+    /** The blocks' item names, comma-separated. Public for the selection screen. */
+    public static MutableComponent blockNames(List<ResourceLocation> blocks) {
+        MutableComponent text = Component.empty();
+        for (int i = 0; i < blocks.size(); i++) {
+            if (i > 0) text.append(", ");
+            text.append(blockName(blocks.get(i)));
+        }
+        return text;
+    }
+
+    /** A block's item name, by item id; the id's path if no such item is registered. */
+    public static Component blockName(ResourceLocation item) {
+        return BuiltInRegistries.ITEM.getOptional(item)
+                .<Component>map(i -> new ItemStack(i).getHoverName())
+                .orElseGet(() -> Component.literal(item.getPath()));
     }
 
     /** "village_plains, mineshaft", or "none". */
