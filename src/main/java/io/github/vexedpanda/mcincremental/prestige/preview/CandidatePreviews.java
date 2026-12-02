@@ -1,9 +1,11 @@
 package io.github.vexedpanda.mcincremental.prestige.preview;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeSet;
 
 import io.github.vexedpanda.mcincremental.prestige.McIncrementalPrestige;
@@ -14,22 +16,29 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.core.QuartPos;
 import net.minecraft.core.Registry;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.biome.Biome;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkAccess;
+import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.levelgen.structure.Structure;
 import net.neoforged.fml.ModList;
+import net.neoforged.neoforge.common.Tags;
 
 /**
  * Reads a Candidate area's preview from its real blocks: generates the area's chunks (they are written to disk like
- * any other generated chunk), then reads the biome at the middle, the GT ore veins and ores, and the structures whose
- * starts overlap the area. Server thread only.
+ * any other generated chunk), then reads the biome at the middle, the GT ore veins and ores, the structures whose
+ * starts overlap the area and the blocks in it. Server thread only.
  */
 public final class CandidatePreviews {
     private static final boolean GREGTECH_LOADED = ModList.get().isLoaded("gtceu");
@@ -51,7 +60,8 @@ public final class CandidatePreviews {
                 veins = found.veins();
                 ores = found.ores();
             }
-            return new CandidatePreview(biome(level, area), veins, ores, structures(level, chunks));
+            return new CandidatePreview(biome(level, area), veins, ores, structures(level, chunks), blocks(chunks),
+                    List.of(), List.of());
         } catch (RuntimeException e) {
             McIncrementalPrestige.LOGGER.error("Couldn't read the preview of Candidate area {}", area, e);
             return CandidatePreview.biomeOnly(sourceBiome(level, area));
@@ -86,6 +96,38 @@ public final class CandidatePreviews {
 
     private static Optional<ResourceLocation> key(Holder<Biome> biome) {
         return biome.unwrapKey().map(ResourceKey::location);
+    }
+
+    /**
+     * The item ids of every block in the area's chunks, sorted: blocks with no item form (air, water, ...) and ores
+     * ({@code c:ores}, shown as GT veins and ores, and worth no EMC in ProjectE) are left out. Sections with only air
+     * are skipped, and a run of the same state is checked once.
+     */
+    private static List<ResourceLocation> blocks(List<ChunkAccess> chunks) {
+        Set<Block> found = new HashSet<>();
+        for (ChunkAccess chunk : chunks) {
+            for (LevelChunkSection section : chunk.getSections()) {
+                if (section.hasOnlyAir()) continue;
+                BlockState previous = null;
+                for (int y = 0; y < 16; y++) {
+                    for (int z = 0; z < 16; z++) {
+                        for (int x = 0; x < 16; x++) {
+                            BlockState state = section.getBlockState(x, y, z);
+                            if (state == previous) continue;
+                            previous = state;
+                            found.add(state.getBlock());
+                        }
+                    }
+                }
+            }
+        }
+        TreeSet<ResourceLocation> items = new TreeSet<>();
+        for (Block block : found) {
+            if (block.defaultBlockState().is(Tags.Blocks.ORES)) continue;
+            Item item = block.asItem();
+            if (item != Items.AIR) items.add(BuiltInRegistries.ITEM.getKey(item));
+        }
+        return List.copyOf(items);
     }
 
     /**

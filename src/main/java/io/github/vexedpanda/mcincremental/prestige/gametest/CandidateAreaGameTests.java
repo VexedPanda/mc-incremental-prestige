@@ -17,7 +17,9 @@ import io.github.vexedpanda.mcincremental.prestige.run.RunArea;
 import io.github.vexedpanda.mcincremental.prestige.run.RunAreaConfig;
 import io.github.vexedpanda.mcincremental.prestige.run.RunAreas;
 import it.unimi.dsi.fastutil.longs.LongSet;
+import moze_intel.projecte.api.proxy.IEMCProxy;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -28,10 +30,13 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.levelgen.structure.BuiltinStructures;
 import net.minecraft.world.level.levelgen.structure.Structure;
@@ -168,6 +173,76 @@ public class CandidateAreaGameTests {
             }
         });
         helper.succeed();
+    }
+
+    @GameTest(template = GameTests.EMPTY_TEMPLATE, batch = "candidates_preview_blocks", timeoutTicks = 400)
+    public static void aCandidatePreviewMarksItsUndiscoveredBlocks(GameTestHelper helper) {
+        GameTests.rebuildEmcMap(helper);
+        MinecraftServer server = helper.getLevel().getServer();
+        helper.startSequence()
+                .thenWaitUntil(() -> GameTests.assertEmcMapBuilt(helper))
+                .thenExecute(() -> PrestigeGameTests.withWorldRestored(helper, () -> {
+                    for (Item item : List.of(Items.CLAY, Items.OBSIDIAN, Items.DIRT)) {
+                        helper.assertTrue(IEMCProxy.INSTANCE.hasValue(new ItemStack(item)), "Precondition: " + item + " has EMC");
+                    }
+                    helper.assertFalse(IEMCProxy.INSTANCE.hasValue(new ItemStack(Items.BEDROCK)), "Precondition: bedrock has no EMC");
+                    List<Component> messages = new ArrayList<>();
+                    ServerPlayer player = GameTests.joinedRecordingPlayer(helper, "explorer", messages);
+                    PrestigeGameTests.runPrestigeCommand(helper); // the sweep, so the next Prestige only re-rolls
+                    long seed = 78;
+                    List<RunArea> predicted = predictReRoll(server, seed);
+                    ServerLevel level = server.overworld();
+                    ChunkPos centre = predicted.get(0).centre();
+                    // Clay and obsidian, which superflat never generates, underground in candidate 1's centre chunk.
+                    BlockPos clayAt = new BlockPos(centre.getMiddleBlockX(), level.getMinBuildHeight() + 10, centre.getMiddleBlockZ());
+                    BlockPos obsidianAt = clayAt.east();
+                    BlockState clayWas = level.getBlockState(clayAt);
+                    BlockState obsidianWas = level.getBlockState(obsidianAt);
+                    level.setBlock(clayAt, Blocks.CLAY.defaultBlockState(), 2);
+                    level.setBlock(obsidianAt, Blocks.OBSIDIAN.defaultBlockState(), 2);
+                    try {
+                        messages.clear();
+                        // Only dirt known: no pickaxe, so no ore is new, the bias is waived and the re-roll offers
+                        // exactly the predicted areas.
+                        GameTests.withKnowledge(server, List.of(new ItemStack(Items.DIRT)), () -> reRoll(helper, seed));
+
+                        List<CandidateArea> offered = CandidateAreas.offered(server);
+                        helper.assertTrue(offered.stream().map(CandidateArea::area).toList().equals(predicted),
+                                "The re-roll should offer the predicted areas " + predicted + ", got " + offered);
+                        ResourceLocation clay = itemId(Items.CLAY);
+                        ResourceLocation obsidian = itemId(Items.OBSIDIAN);
+                        ResourceLocation dirt = itemId(Items.DIRT);
+                        ResourceLocation bedrock = itemId(Items.BEDROCK);
+                        List<ResourceLocation> blocks = offered.get(0).preview().blocks();
+                        List<ResourceLocation> newBlocks = offered.get(0).preview().newBlocks();
+                        helper.assertTrue(blocks.containsAll(List.of(clay, obsidian, dirt, bedrock)),
+                                "Candidate 1 should hold clay, obsidian, dirt and bedrock, got " + blocks);
+                        helper.assertTrue(newBlocks.containsAll(List.of(clay, obsidian)),
+                                "Clay and obsidian should be undiscovered in candidate 1, got " + newBlocks);
+                        helper.assertFalse(newBlocks.contains(dirt), "Known dirt isn't undiscovered, got " + newBlocks);
+                        helper.assertFalse(newBlocks.contains(bedrock),
+                                "Bedrock has no EMC, so it isn't undiscovered, got " + newBlocks);
+                        helper.assertFalse(offered.get(0).preview().offersSomethingNew(),
+                                "Undiscovered blocks don't count as something new for the bias");
+                        for (int i = 1; i < offered.size(); i++) {
+                            helper.assertFalse(offered.get(i).preview().blocks().contains(clay),
+                                    "Candidate " + (i + 1) + " has no clay, got " + offered.get(i).preview().blocks());
+                        }
+                        Component line = candidateLine(messages, 1);
+                        String clayName = new ItemStack(Items.CLAY).getHoverName().getString();
+                        helper.assertTrue(line != null && lineArgument(line, 4).contains(clayName),
+                                "Candidate 1's chat line should list " + clayName + " as undiscovered, got " + line);
+                    } finally {
+                        level.setBlock(clayAt, clayWas, 2);
+                        level.setBlock(obsidianAt, obsidianWas, 2);
+                        player.discard();
+                    }
+                }))
+                .thenSucceed();
+    }
+
+    private static ResourceLocation itemId(Item item) {
+        return BuiltInRegistries.ITEM.getKey(item);
     }
 
     @GameTest(template = GameTests.EMPTY_TEMPLATE, batch = "candidates_choose", timeoutTicks = 400)
