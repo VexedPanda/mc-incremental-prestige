@@ -13,8 +13,7 @@ import net.minecraft.world.item.ItemStack;
 /**
  * Which natural blocks of a Candidate area are undiscovered, read from the world's Knowledge when the candidates are
  * offered: a block of the preview's {@code blocks} is undiscovered when its item has EMC and the world's Knowledge
- * lacks it. Shown only: unlike new ores ({@link NewOres}), undiscovered blocks don't count towards the bias towards
- * something new. Server thread only.
+ * lacks it. Like new ores ({@link NewOres}), they count towards the bias towards something new. Server thread only.
  */
 public final class NewBlocks {
     private NewBlocks() {}

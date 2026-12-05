@@ -6,6 +6,7 @@ import java.util.List;
 import io.github.vexedpanda.mcincremental.prestige.McIncrementalPrestige;
 import io.github.vexedpanda.mcincremental.prestige.controller.CandidateArea;
 import io.github.vexedpanda.mcincremental.prestige.controller.CandidateAreas;
+import io.github.vexedpanda.mcincremental.prestige.network.CancelPrestigePayload;
 import io.github.vexedpanda.mcincremental.prestige.network.CandidatesPayload;
 import io.github.vexedpanda.mcincremental.prestige.network.ChooseCandidatePayload;
 import io.github.vexedpanda.mcincremental.prestige.preview.CandidatePreview;
@@ -30,8 +31,9 @@ import net.neoforged.neoforge.network.PacketDistributor;
 
 /**
  * The Candidate selection screen (#78): one row of cards per dimension, each card one Candidate area with its biome,
- * undiscovered natural blocks, GT ore veins (ores new to the world marked, #79) and structures. Clicking a card sends {@link ChooseCandidatePayload}; the server decides whether it
- * counts and closes every screen once a choice is made. Holds no game logic: everything shown comes from the {@link
+ * undiscovered natural blocks, GT ore veins (ores new to the world marked, #79) and structures. Clicking a card sends {@link ChooseCandidatePayload}, and the Cancel button {@link
+ * CancelPrestigePayload}; the server decides whether it counts and closes every screen once a choice is made or the
+ * Prestige is cancelled. Holds no game logic: everything shown comes from the {@link
  * CandidatesPayload}. Doesn't pause the game, so the integrated server keeps handling the choice.
  */
 public class CandidateScreen extends Screen {
@@ -76,7 +78,12 @@ public class CandidateScreen extends Screen {
             y += ROW_LABEL_HEIGHT + cardHeight + GAP;
         }
         addRenderableWidget(Button.builder(Component.translatable(KEY + "game_menu"), button -> minecraft.setScreen(new PauseScreen(true)))
-                .bounds(width / 2 - 60, height - BOTTOM + 6, 120, 20).build());
+                .bounds(width / 2 - 124, height - BOTTOM + 6, 120, 20).build());
+        // The server decides: it withdraws the candidates and closes every screen, or ignores a late click.
+        addRenderableWidget(Button.builder(Component.translatable(KEY + "cancel"),
+                        button -> PacketDistributor.sendToServer(CancelPrestigePayload.INSTANCE))
+                .bounds(width / 2 + 4, height - BOTTOM + 6, 120, 20)
+                .tooltip(Tooltip.create(Component.translatable(KEY + "cancel.tooltip"))).build());
     }
 
     @Override
@@ -146,17 +153,17 @@ public class CandidateScreen extends Screen {
         CandidatePreview preview = candidate.preview();
         List<Component> lines = new ArrayList<>();
         lines.add(Component.translatable(KEY + "candidate", number, biomeName(preview)).withStyle(ChatFormatting.BOLD));
+        // Right under the title, so a card cut short (it ends in "...", the tooltip has the rest) still shows it.
+        if (!preview.newBlocks().isEmpty()) {
+            lines.add(Component.translatable(KEY + "undiscovered", CandidateAreas.blockNames(preview.newBlocks()))
+                    .withStyle(ChatFormatting.GREEN));
+        }
         lines.add(Component.translatable(KEY + "veins").withStyle(ChatFormatting.GOLD));
         if (preview.veins().isEmpty()) lines.add(Component.translatable(CandidateAreas.NONE_KEY).withStyle(ChatFormatting.DARK_GRAY));
         for (OreVein vein : preview.veins()) lines.add(veinText(vein, preview));
         lines.add(Component.translatable(KEY + "structures").withStyle(ChatFormatting.AQUA));
         if (preview.structures().isEmpty()) lines.add(Component.translatable(CandidateAreas.NONE_KEY).withStyle(ChatFormatting.DARK_GRAY));
         for (ResourceLocation structure : preview.structures()) lines.add(structureName(structure));
-        // Last: in a young world it can be long, and a card cut short cuts it rather than the veins.
-        if (!preview.newBlocks().isEmpty()) {
-            lines.add(Component.translatable(KEY + "undiscovered", CandidateAreas.blockNames(preview.newBlocks()))
-                    .withStyle(ChatFormatting.GREEN));
-        }
         return lines;
     }
 

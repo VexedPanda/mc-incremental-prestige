@@ -14,8 +14,8 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 
 /**
- * The Prestige item: using it asks for confirmation; sneaking and using it within {@link #CONFIRM_TICKS} runs a Prestige
- * for the world. Confirming takes a sneak-use rather than a second plain use because holding the use button repeats
+ * The Prestige item: using it asks for confirmation; sneaking and using it within {@link #CONFIRM_TICKS} starts a
+ * Prestige for the world (Candidate areas are offered; the sweep waits for the choice). Confirming takes a sneak-use rather than a second plain use because holding the use button repeats
  * the use every few ticks, which would confirm by accident. No GUI, so it works without the mod on the client.
  */
 public class PrestigeItem extends Item {
@@ -38,7 +38,7 @@ public class PrestigeItem extends Item {
             boolean pending = asked != null && now >= asked && now - asked <= CONFIRM_TICKS;
             if (pending && player.isShiftKeyDown()) {
                 PENDING.remove(player.getUUID());
-                PrestigeSummary.runAndAnnounce(serverPlayer.getServer());
+                PrestigeSummary.offerAndAnnounce(serverPlayer.getServer());
             } else if (!pending) {
                 // Only a plain use starts the window. While it's open, more plain uses (a held button) do nothing.
                 if (!player.isShiftKeyDown()) PENDING.put(player.getUUID(), now);
