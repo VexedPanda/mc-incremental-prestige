@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Optional;
 
 import io.github.vexedpanda.mcincremental.prestige.McIncrementalPrestige;
+import io.github.vexedpanda.mcincremental.prestige.gate.PrestigeAdvancements;
 import io.github.vexedpanda.mcincremental.prestige.discovery.Discovery;
 import io.github.vexedpanda.mcincremental.prestige.emc.WorldEmc;
 import io.github.vexedpanda.mcincremental.prestige.network.CandidateNetwork;
@@ -143,6 +144,7 @@ public final class Prestige {
             RunAreas.teleport(player, area);
             MissedPrestige.joinCurrentRun(player);
         }
+        PrestigeAdvancements.awardFreshStart(server);
         return area;
     }
 
