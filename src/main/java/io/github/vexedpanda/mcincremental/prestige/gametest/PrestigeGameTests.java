@@ -6,6 +6,8 @@ import java.util.List;
 import java.util.Set;
 
 import io.github.vexedpanda.mcincremental.prestige.McIncrementalPrestige;
+import io.github.vexedpanda.mcincremental.prestige.gate.DimensionGates;
+import net.minecraft.nbt.CompoundTag;
 import io.github.vexedpanda.mcincremental.prestige.controller.CandidateAreas;
 import io.github.vexedpanda.mcincremental.prestige.controller.PrestigeItem;
 import io.github.vexedpanda.mcincremental.prestige.controller.PrestigeItems;
@@ -462,11 +464,17 @@ public class PrestigeGameTests {
      * Saves the world border and world spawn, for a test that Prestiges across several steps; run the result whatever
      * happens. {@link #withWorldRestored} does this for one step. Candidate areas left offered (by this test, or by
      * an earlier run's test that failed mid-choice) are withdrawn now and again on restore, so a {@code /prestige}
-     * offers fresh candidates instead of re-rolling.
+     * offers fresh candidates instead of re-rolling. Every Dimension gate is closed and pinned ({@link
+     * DimensionGates#pin}: learning their items opens nothing) until the restore, which puts the gate state back, so a Prestige offers only Overworld candidates whatever an earlier test (or an earlier run in
+     * the persistent test world) opened; a Nether test opens the Nether's gate itself ({@link
+     * NetherRunGameTests#openNether}).
      */
     static Runnable saveWorld(GameTestHelper helper) {
         MinecraftServer server = helper.getLevel().getServer();
         CandidateAreas.withdraw(server);
+        CompoundTag gates = DimensionGates.saveState(server);
+        DimensionGates.loadState(server, new CompoundTag());
+        DimensionGates.pin(true);
         ServerLevel level = server.overworld();
         WorldBorder border = level.getWorldBorder();
         double x = border.getCenterX(), z = border.getCenterZ(), size = border.getSize();
@@ -474,6 +482,8 @@ public class PrestigeGameTests {
         float spawnAngle = level.getSharedSpawnAngle();
         return () -> {
             CandidateAreas.withdraw(server);
+            DimensionGates.pin(false);
+            DimensionGates.loadState(server, gates);
             border.setCenter(x, z);
             border.setSize(size);
             level.setDefaultSpawnPos(spawn, spawnAngle);

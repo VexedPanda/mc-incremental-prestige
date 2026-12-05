@@ -119,8 +119,8 @@ public final class Prestige {
     }
 
     /**
-     * Starts the world's first Run if it has none yet: a new Run area, picked as a candidate would be but with no
-     * choice, and no sweep, ender chest conversion or starting items. Does nothing for a world that already has a Run.
+     * Starts the world's first Run if it has none yet: a new Overworld Run area, picked as a candidate would be but with
+     * no choice, and no sweep, ender chest conversion or starting items. Does nothing for a world that already has a Run.
      *
      * @return the first Run area, or empty if the world already had a Run
      */
@@ -132,7 +132,7 @@ public final class Prestige {
     /**
      * Starts a new Run in {@code area}: the single place a Run begins, after a choice and for the world's first Run.
      * Makes it the current Run area (border and world spawn move to it), takes its Run start snapshot and teleports
-     * the players there.
+     * the players there, in its Run dimension.
      */
     private static RunArea startRun(MinecraftServer server, RunArea area, List<ServerPlayer> players) {
         RunAreas.beginRun(server, area);
@@ -141,8 +141,10 @@ public final class Prestige {
         McIncrementalPrestige.LOGGER.info("New Run area {} snapshotted in {} ms",
                 area.centre(), (System.nanoTime() - snapshotStart) / 1_000_000);
         for (ServerPlayer player : players) {
-            RunAreas.teleport(player, area);
+            // Joined first: a teleport into another dimension adds the player to its level, which must not count as
+            // joining after a missed Prestige.
             MissedPrestige.joinCurrentRun(player);
+            RunAreas.teleport(player, area);
         }
         PrestigeAdvancements.awardFreshStart(server);
         return area;

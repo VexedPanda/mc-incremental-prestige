@@ -8,6 +8,8 @@ import java.util.Map;
 import java.util.Optional;
 
 import io.github.vexedpanda.mcincremental.prestige.McIncrementalPrestige;
+import io.github.vexedpanda.mcincremental.prestige.emc.WorldEmc;
+import io.github.vexedpanda.mcincremental.prestige.gate.DimensionGates;
 import io.github.vexedpanda.mcincremental.prestige.preview.CandidatePreview;
 import io.github.vexedpanda.mcincremental.prestige.preview.CandidatePreviews;
 import io.github.vexedpanda.mcincremental.prestige.preview.NewBlocks;
@@ -17,6 +19,8 @@ import io.github.vexedpanda.mcincremental.prestige.run.RunArea;
 import io.github.vexedpanda.mcincremental.prestige.run.RunAreas;
 import net.minecraft.ChatFormatting;
 import net.minecraft.Util;
+import net.minecraft.core.HolderSet;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
@@ -27,7 +31,10 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.levelgen.structure.BuiltinStructures;
+import net.minecraft.world.level.levelgen.structure.Structure;
 
 /**
  * The world's choosing state between the two steps of a Prestige: the world offers {@link #COUNT} Candidate areas per
@@ -59,6 +66,14 @@ public final class CandidateAreas {
      * undiscovered blocks.
      */
     public static final String LINE_KEY = McIncrementalPrestige.MODID + ".candidates.line";
+    /** Chat line for a Run dimension whose gate is closed: its name and the items its gate needs. */
+    public static final String CLOSED_KEY = McIncrementalPrestige.MODID + ".candidates.closed";
+    /** A closed gate's requirement the world's Knowledge has held: "✔ Obsidian". */
+    public static final String KNOWN_KEY = McIncrementalPrestige.MODID + ".candidates.requirement.known";
+    /** A closed gate's requirement the world's Knowledge has never held: "✘ Flint and Steel". */
+    public static final String MISSING_KEY = McIncrementalPrestige.MODID + ".candidates.requirement.missing";
+    /** A Run dimension's name, followed by its namespace and path: the selection screen's keys. */
+    public static final String DIMENSION_NAME_KEY_PREFIX = McIncrementalPrestige.MODID + ".screen.dimension.";
 
     private CandidateAreas() {}
 
@@ -68,8 +83,8 @@ public final class CandidateAreas {
     }
 
     /**
-     * The Candidate areas on offer grouped by dimension, in group order (only the Overworld for now: Run dimensions
-     * come with spec 2). Empty when no choice is pending.
+     * The Candidate areas on offer grouped by Run dimension, in group order ({@link #offeredDimensions}). Empty when no
+     * choice is pending.
      */
     public static Map<ResourceKey<Level>, List<CandidateArea>> offeredByDimension(MinecraftServer server) {
         Map<ResourceKey<Level>, List<CandidateArea>> groups = new LinkedHashMap<>();
@@ -110,63 +125,146 @@ public final class CandidateAreas {
     }
 
     /**
-     * Offers the candidates a cancel parked, if they were offered in the current Run, with their new-ore and
-     * undiscovered-block marks read again from the world's Knowledge as it stands now; otherwise picks fresh ones
-     * ({@link #offerFresh}).
+     * Offers the candidates a cancel parked, if they were offered in the current Run for the dimensions a Prestige offers
+     * now (no gate opened since), with their new-ore and undiscovered-block marks read again from the world's Knowledge
+     * as it stands now; otherwise picks fresh ones ({@link #offerFresh}).
      */
     static void offerParkedOrFresh(MinecraftServer server) {
         CandidateAreaData data = CandidateAreaData.get(server);
-        if (data.parked.isEmpty() || data.parkedRun != RunAreas.runNumber(server)) {
+        if (data.parked.isEmpty() || data.parkedRun != RunAreas.runNumber(server)
+                || !List.copyOf(data.parked.keySet()).equals(offeredDimensions(server))) {
             offerFresh(server);
             return;
         }
-        NewOres newOres = NewOres.of(server.overworld());
         data.groups.clear();
-        data.parked.forEach((dimension, candidates) -> data.groups.put(dimension, candidates.stream()
-                .map(c -> new CandidateArea(c.area(), NewBlocks.mark(server, newOres.mark(c.preview())))).toList()));
+        data.parked.forEach((dimension, candidates) -> {
+            NewOres newOres = NewOres.of(RunAreas.level(server, dimension));
+            data.groups.put(dimension, candidates.stream()
+                    .map(c -> new CandidateArea(c.area(), NewBlocks.mark(server, newOres.mark(c.preview())))).toList());
+        });
         data.parked.clear();
         data.setDirty();
     }
 
+    /** The Run dimensions a Prestige offers Candidate areas in now, in order ({@link DimensionGates#offersRuns}). */
+    public static List<ResourceKey<Level>> offeredDimensions(MinecraftServer server) {
+        return DimensionGates.RUN_DIMENSIONS.stream().filter(d -> DimensionGates.offersRuns(server, d)).toList();
+    }
+
     /**
-     * Picks {@link #COUNT} fresh Candidate areas per dimension, reads their previews from their generated chunks, marks
-     * what each offers that's new ({@link NewOres}) and its undiscovered blocks ({@link NewBlocks}) and offers them, replacing any on offer (a re-roll). Players stay
-     * held where they are.
+     * The Run dimensions whose Dimension gate is closed, in order, each with the items its gate needs and whether each
+     * is latched: shown greyed out beside the candidates. A dimension whose gate is open but whose Runs aren't
+     * implemented yet is neither offered nor shown.
+     */
+    public static List<ClosedDimension> closedDimensions(MinecraftServer server) {
+        List<ClosedDimension> closed = new ArrayList<>();
+        for (ResourceKey<Level> dimension : DimensionGates.RUN_DIMENSIONS) {
+            if (DimensionGates.isOpen(server, dimension)) continue;
+            DimensionGates.gate(dimension).ifPresent(gate -> closed.add(new ClosedDimension(dimension, gate.requirements().stream()
+                    .map(item -> new ClosedDimension.Requirement(BuiltInRegistries.ITEM.getKey(item),
+                            DimensionGates.isLatched(server, item)))
+                    .toList())));
+        }
+        return closed;
+    }
+
+    /**
+     * Picks {@link #COUNT} fresh Candidate areas in each Run dimension a Prestige offers ({@link #offeredDimensions}: the
+     * Overworld, and the Nether once its gate is open), reads their previews from their generated chunks, marks what
+     * each offers that's new ({@link NewOres}) and its undiscovered blocks ({@link NewBlocks}) and offers them,
+     * replacing any on offer (a re-roll). Players stay held where they are.
      *
      * <p>Biased towards something new (#79): within each dimension at most one candidate may offer nothing new. While
      * more do, every one of them after the first is replaced by a freshly picked area, until the rule holds or
      * {@link #MAX_EXTRA_AREAS} more areas have been tried; then the best set found is offered. A new ore or an
      * undiscovered block counts as something new. Waived when no ore of the dimension is new anywhere ({@link
-     * NewOres#anyLeft}) and none of the first areas has an undiscovered block (then there is likely none left to find). Every area is picked with one random forked at the
-     * start ({@link #pickingRandom}), far from every area already tried, so generating chunks can't change which
-     * areas are picked.
+     * NewOres#anyLeft}) and none of the first areas has an undiscovered block (then there is likely none left to find).
+     *
+     * <p>Biased towards a Nether fortress (ADR-0008, the End's gate needs Blaze Powder): while the world's Knowledge
+     * lacks Blaze Powder, one Nether candidate without a fortress (one offering nothing new if there is one) is
+     * replaced, within the same {@link #MAX_EXTRA_AREAS}, by an area placed on a located fortress start ({@link
+     * RunAreas#nearStructure}), until a candidate's preview lists a fortress.
+     *
+     * <p>Every area is picked with one random forked at the start ({@link #pickingRandom}), the Overworld's first, far
+     * from every area already tried, so generating chunks can't change which areas are picked.
      */
     static void offerFresh(MinecraftServer server) {
         long start = System.nanoTime();
-        ServerLevel overworld = server.overworld();
-        RandomSource random = pickingRandom(overworld);
-        NewOres newOres = NewOres.of(overworld);
-        List<RunArea> tried = new ArrayList<>(RunAreas.candidates(server, COUNT, random, List.of()));
-        List<CandidateArea> candidates = new ArrayList<>();
-        for (RunArea area : tried) candidates.add(preview(overworld, area, newOres));
-        boolean biased = newOres.anyLeft()
-                || candidates.stream().anyMatch(c -> !c.preview().newBlocks().isEmpty());
-        while (biased) {
-            List<Integer> surplus = surplusNothingNew(candidates);
-            int extra = Math.min(surplus.size(), COUNT + MAX_EXTRA_AREAS - tried.size());
-            if (extra <= 0) break;
-            List<RunArea> more = RunAreas.candidates(server, extra, random, tried);
-            tried.addAll(more);
-            for (int i = 0; i < extra; i++) candidates.set(surplus.get(i), preview(overworld, more.get(i), newOres));
+        RandomSource random = pickingRandom(server.overworld());
+        Map<ResourceKey<Level>, List<CandidateArea>> offered = new LinkedHashMap<>();
+        for (ResourceKey<Level> dimension : offeredDimensions(server)) {
+            offered.put(dimension, offerFresh(server, RunAreas.level(server, dimension), random));
         }
         CandidateAreaData data = CandidateAreaData.get(server);
         data.groups.clear();
         data.parked.clear();
-        data.groups.put(Level.OVERWORLD, List.copyOf(candidates));
+        data.groups.putAll(offered);
         data.setDirty();
-        McIncrementalPrestige.LOGGER.info("Candidate areas: generated and previewed {} areas in {} ms ({} offering something new)",
-                tried.size(), (System.nanoTime() - start) / 1_000_000,
+        McIncrementalPrestige.LOGGER.info("Candidate areas: offered in {} in {} ms", offered.keySet(),
+                (System.nanoTime() - start) / 1_000_000);
+    }
+
+    /** {@link #offerFresh(MinecraftServer)} in one dimension. */
+    private static List<CandidateArea> offerFresh(MinecraftServer server, ServerLevel level, RandomSource random) {
+        long start = System.nanoTime();
+        ResourceKey<Level> dimension = level.dimension();
+        NewOres newOres = NewOres.of(level);
+        List<RunArea> tried = new ArrayList<>(RunAreas.candidates(server, dimension, COUNT, random, List.of()));
+        List<CandidateArea> candidates = new ArrayList<>();
+        for (RunArea area : tried) candidates.add(preview(level, area, newOres));
+        boolean biased = newOres.anyLeft()
+                || candidates.stream().anyMatch(c -> !c.preview().newBlocks().isEmpty());
+        Optional<HolderSet<Structure>> fortress = fortressBias(server, level);
+        while (true) {
+            List<Integer> replace = biased ? surplusNothingNew(candidates) : new ArrayList<>();
+            boolean seekFortress = fortress.isPresent() && candidates.stream().noneMatch(CandidateAreas::hasFortress);
+            int budget = COUNT + MAX_EXTRA_AREAS - tried.size();
+            if (budget <= 0 || replace.isEmpty() && !seekFortress) break;
+            if (seekFortress) {
+                Optional<RunArea> near = RunAreas.nearStructure(server, dimension, random, tried, fortress.get());
+                if (near.isPresent()) {
+                    // In place of a surplus candidate offering nothing new if there is one, so both rules gain.
+                    int slot = replace.isEmpty() ? lastNothingNewOrLast(candidates) : replace.removeFirst();
+                    tried.add(near.get());
+                    candidates.set(slot, preview(level, near.get(), newOres));
+                    budget--;
+                } else {
+                    McIncrementalPrestige.LOGGER.warn("Candidate areas: no free area with a {} found in {}",
+                            FORTRESS.location(), dimension.location());
+                    fortress = Optional.empty();
+                }
+            }
+            int extra = Math.min(replace.size(), budget);
+            if (extra <= 0) continue;
+            List<RunArea> more = RunAreas.candidates(server, dimension, extra, random, tried);
+            tried.addAll(more);
+            for (int i = 0; i < extra; i++) candidates.set(replace.get(i), preview(level, more.get(i), newOres));
+        }
+        McIncrementalPrestige.LOGGER.info("Candidate areas in {}: generated and previewed {} areas in {} ms ({} offering something new)",
+                dimension.location(), tried.size(), (System.nanoTime() - start) / 1_000_000,
                 candidates.stream().filter(c -> c.preview().offersSomethingNew()).count());
+        return List.copyOf(candidates);
+    }
+
+    /** The Nether fortress structure. */
+    private static final ResourceKey<Structure> FORTRESS = BuiltinStructures.FORTRESS;
+
+    /** The fortress to seek in {@code level}: in the Nether, while Knowledge lacks Blaze Powder; otherwise none. */
+    private static Optional<HolderSet<Structure>> fortressBias(MinecraftServer server, ServerLevel level) {
+        if (!level.dimension().equals(Level.NETHER) || WorldEmc.knows(server, new ItemStack(Items.BLAZE_POWDER))) {
+            return Optional.empty();
+        }
+        return level.registryAccess().registryOrThrow(Registries.STRUCTURE).getHolder(FORTRESS).map(HolderSet::direct);
+    }
+
+    private static boolean hasFortress(CandidateArea candidate) {
+        return candidate.preview().structures().contains(FORTRESS.location());
+    }
+
+    /** The last candidate offering nothing new, or the last candidate if they all offer something. */
+    private static int lastNothingNewOrLast(List<CandidateArea> candidates) {
+        for (int i = candidates.size() - 1; i >= 0; i--) if (!candidates.get(i).preview().offersSomethingNew()) return i;
+        return candidates.size() - 1;
     }
 
     /**
@@ -195,8 +293,8 @@ public final class CandidateAreas {
 
     /**
      * Takes candidate {@code number} (from 1, through the groups in order) and ends the choice: nothing is offered any
-     * more and players are released. Empty, changing nothing, when no candidate has that number (none offered, or
-     * already chosen).
+     * more and players are released. The area carries its Run dimension. Empty, changing nothing, when no candidate has
+     * that number (none offered, or already chosen).
      */
     static Optional<RunArea> take(MinecraftServer server, int number) {
         List<CandidateArea> candidates = CandidateAreaData.get(server).numbered();
@@ -215,13 +313,35 @@ public final class CandidateAreas {
         player.sendSystemMessage(Component.translatable(HEADING_KEY, count));
         int n = 0;
         for (Map.Entry<ResourceKey<Level>, List<CandidateArea>> group : groups.entrySet()) {
-            player.sendSystemMessage(Component.translatable(DIMENSION_KEY, Component.literal(group.getKey().location().toString())));
+            player.sendSystemMessage(Component.translatable(DIMENSION_KEY, dimensionName(group.getKey())));
             for (CandidateArea candidate : group.getValue()) {
                 CandidatePreview preview = candidate.preview();
                 player.sendSystemMessage(Component.translatable(LINE_KEY, ++n, biomeName(preview),
                         veins(preview), structures(preview), undiscovered(preview)));
             }
         }
+        for (ClosedDimension closed : closedDimensions(server)) {
+            player.sendSystemMessage(Component.translatable(CLOSED_KEY, dimensionName(closed.dimension()),
+                    requirements(closed)).withStyle(ChatFormatting.GRAY));
+        }
+    }
+
+    /** A Run dimension's name ("The Nether"), from the selection screen's lang keys; its id if it has none. */
+    public static Component dimensionName(ResourceKey<Level> dimension) {
+        ResourceLocation id = dimension.location();
+        return Component.translatableWithFallback(DIMENSION_NAME_KEY_PREFIX + id.getNamespace() + "." + id.getPath(), id.toString());
+    }
+
+    /** "✔ Obsidian, ✘ Flint and Steel": each item a closed gate needs, green once latched and red until then. */
+    public static MutableComponent requirements(ClosedDimension closed) {
+        MutableComponent text = Component.empty();
+        for (int i = 0; i < closed.requirements().size(); i++) {
+            ClosedDimension.Requirement requirement = closed.requirements().get(i);
+            if (i > 0) text.append(Component.literal(", ").withStyle(ChatFormatting.GRAY));
+            text.append(Component.translatable(requirement.known() ? KNOWN_KEY : MISSING_KEY, blockName(requirement.item()))
+                    .withStyle(requirement.known() ? ChatFormatting.GREEN : ChatFormatting.RED));
+        }
+        return text;
     }
 
     private static Component biomeName(CandidatePreview preview) {

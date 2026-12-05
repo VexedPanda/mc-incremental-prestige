@@ -7,13 +7,14 @@ import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
 import net.neoforged.bus.api.SubscribeEvent;
+import io.github.vexedpanda.mcincremental.prestige.gate.DimensionGates;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 
 /**
  * {@code /prestige}: starts a Prestige for the world, with no confirmation, which offers Candidate areas (or re-rolls
- * them while they are offered). {@code /prestige choose <1-3>}: sweeps the old Run area and starts the Run in that
- * candidate's area; the first choice wins. {@code /prestige cancel}: cancels the pending Prestige, and the Run goes on.
+ * them while they are offered). {@code /prestige choose <n>}: sweeps the old Run area and starts the Run in that
+ * candidate's area (numbered through the Run dimensions in order); the first choice wins. {@code /prestige cancel}: cancels the pending Prestige, and the Run goes on.
  * For pack developers, server consoles and scripts (KubeJS, command blocks, functions), so all need permission level 2
  * (operators, cheats on in singleplayer). Players Prestige with the Prestige item, and choose or cancel on the
  * Candidate selection screen, instead.
@@ -21,6 +22,8 @@ import net.neoforged.neoforge.event.RegisterCommandsEvent;
 @EventBusSubscriber(modid = McIncrementalPrestige.MODID)
 public final class PrestigeCommand {
     private static final String KEY = "commands." + McIncrementalPrestige.MODID + ".prestige";
+    /** The most candidates a Prestige can offer: {@link CandidateAreas#COUNT} in every Run dimension. */
+    private static final int MAX_CANDIDATES = CandidateAreas.COUNT * DimensionGates.RUN_DIMENSIONS.size();
 
     private PrestigeCommand() {}
 
@@ -31,7 +34,8 @@ public final class PrestigeCommand {
                 .executes(context -> {
                     CommandSourceStack source = context.getSource();
                     PrestigeSummary.offerAndAnnounce(source.getServer());
-                    source.sendSuccess(() -> Component.translatable(KEY + ".success", CandidateAreas.COUNT), true);
+                    int offered = CandidateAreas.offered(source.getServer()).size();
+                    source.sendSuccess(() -> Component.translatable(KEY + ".success", offered), true);
                     return 1;
                 })
                 .then(Commands.literal("cancel")
@@ -45,7 +49,7 @@ public final class PrestigeCommand {
                             return 1;
                         }))
                 .then(Commands.literal("choose")
-                        .then(Commands.argument("candidate", IntegerArgumentType.integer(1, CandidateAreas.COUNT))
+                        .then(Commands.argument("candidate", IntegerArgumentType.integer(1, MAX_CANDIDATES))
                                 .executes(context -> {
                                     CommandSourceStack source = context.getSource();
                                     int number = IntegerArgumentType.getInteger(context, "candidate");

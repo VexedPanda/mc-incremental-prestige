@@ -9,15 +9,20 @@ import io.github.vexedpanda.mcincremental.prestige.McIncrementalPrestige;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.Holder;
+import net.minecraft.core.HolderSet;
 import net.minecraft.core.QuartPos;
 import net.minecraft.core.SectionPos;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ChunkLevel;
 import net.minecraft.server.level.FullChunkStatus;
+import net.minecraft.server.level.ServerChunkCache;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.BiomeTags;
 import net.minecraft.tags.BlockTags;
+import net.minecraft.tags.FluidTags;
 import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.ChunkPos;
@@ -26,13 +31,16 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.NoiseColumn;
 import net.minecraft.world.level.border.WorldBorder;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.level.levelgen.structure.Structure;
 
 /**
  * The Run area manager: chooses the world's Run areas, remembers every one used, and owns the world border and world
- * spawn. Run areas are in the overworld. Server thread only.
+ * spawn. A Run area lies in one Run dimension (pack ADR-0008), whose level spawns, confines and respawns the players;
+ * the saved data stays on the overworld. Server thread only.
  */
 public final class RunAreas {
     /**
@@ -41,9 +49,22 @@ public final class RunAreas {
      */
     public static final int GRID_CHUNKS = 3;
 
-    /** Keeps Run areas well inside the vanilla world border limit (29,999,984 blocks). */
+    /**
+     * Keeps Run areas well inside the vanilla world border limit (29,999,984 blocks), in Overworld coordinates: a
+     * dimension's areas stay within this divided by its coordinate scale (about 3.75M blocks in the Nether), so the
+     * overworld border's centre (the area's centre times the scale, {@link #beginRun}) stays inside the limit.
+     */
     private static final int MAX_CENTRE_CHUNK = 29_999_984 / 16 - 64;
     private static final int MAX_ATTEMPTS = 1000;
+    /** Attempts to place an area on a located structure ({@link #nearStructure}). */
+    private static final int MAX_STRUCTURE_ATTEMPTS = 24;
+    /** How far {@link #nearStructure} looks around each attempt, in the structure's placement regions. */
+    private static final int STRUCTURE_SEARCH_REGIONS = 2;
+    /**
+     * The highest feet position a spawn search tries in a dimension with a ceiling (the Nether's bedrock roof is at y
+     * 123 to 127); the search goes down from here.
+     */
+    private static final int CEILING_SPAWN_TOP = 120;
 
     private RunAreas() {}
 
@@ -77,9 +98,32 @@ public final class RunAreas {
         data.setDirty();
     }
 
+    /** The world's Run areas as saved (tests: save it to put it back, or to read it back as a restart would). */
+    public static CompoundTag saveState(MinecraftServer server) {
+        return RunAreaData.get(server).save(new CompoundTag(), server.registryAccess());
+    }
+
+    /** Replaces the world's Run areas with ones loaded from {@code tag}, as a restart would (tests). Moves nothing. */
+    public static void loadState(MinecraftServer server, CompoundTag tag) {
+        RunAreaData.set(server, RunAreaData.load(tag, server.registryAccess()));
+    }
+
+    /** The level of the Run area's dimension; the overworld if the dimension no longer exists. */
+    public static ServerLevel level(MinecraftServer server, RunArea area) {
+        return level(server, area.dimension());
+    }
+
+    /** The level of {@code dimension}; the overworld if the dimension doesn't exist. */
+    public static ServerLevel level(MinecraftServer server, ResourceKey<Level> dimension) {
+        ServerLevel level = server.getLevel(dimension);
+        if (level != null) return level;
+        McIncrementalPrestige.LOGGER.warn("No level for Run dimension {}; using the overworld", dimension.location());
+        return server.overworld();
+    }
+
     /**
-     * Picks {@code count} Candidate areas for the next Run: each far from every earlier area and from the others and,
-     * if {@link RunAreaConfig#AVOID_OCEANS} is on, not centred in an ocean. Records and moves nothing.
+     * Picks {@code count} Overworld Candidate areas for the next Run: each far from every earlier Overworld area and from
+     * the others and, if {@link RunAreaConfig#AVOID_OCEANS} is on, not centred in an ocean. Records and moves nothing.
      */
     public static List<RunArea> candidates(MinecraftServer server, int count) {
         return candidates(server, count, server.overworld().getRandom(), List.of());
@@ -90,7 +134,7 @@ public final class RunAreas {
      * {@code unsuitable} are re-picked. Public for tests (the GameTest world is superflat, with no oceans).
      */
     public static List<RunArea> candidates(MinecraftServer server, int count, Predicate<ChunkPos> unsuitable) {
-        return candidates(server, count, unsuitable, server.overworld().getRandom(), List.of());
+        return candidates(server, Level.OVERWORLD, count, unsuitable);
     }
 
     /**
@@ -99,26 +143,55 @@ public final class RunAreas {
      * the first {@code a} in {@code alsoTaken} the second time, gives the same areas as picking {@code a + b} at once.
      */
     public static List<RunArea> candidates(MinecraftServer server, int count, RandomSource random, List<RunArea> alsoTaken) {
-        ServerLevel level = server.overworld();
-        Predicate<ChunkPos> unsuitable = RunAreaConfig.AVOID_OCEANS.get() ? c -> isOceanCentred(level, c) : c -> false;
-        return candidates(server, count, unsuitable, random, alsoTaken);
+        return candidates(server, Level.OVERWORLD, count, random, alsoTaken);
     }
 
-    private static List<RunArea> candidates(MinecraftServer server, int count, Predicate<ChunkPos> unsuitable,
+    /**
+     * {@link #candidates(MinecraftServer, int, RandomSource, List)} in {@code dimension}: spaced from that dimension's
+     * earlier Run areas only, starting from its last one (or, before its first, from the point matching the world's
+     * last Run area, {@link #origin}), and skipping the dimension's unsuitable centres: ocean in the Overworld ({@link
+     * RunAreaConfig#AVOID_OCEANS}), a lava sea in the Nether ({@link RunAreaConfig#AVOID_LAVA_SEAS}).
+     */
+    public static List<RunArea> candidates(MinecraftServer server, ResourceKey<Level> dimension, int count,
             RandomSource random, List<RunArea> alsoTaken) {
-        ServerLevel level = server.overworld();
-        List<RunArea> visited = RunAreaData.get(server).visited;
-        ChunkPos origin = visited.isEmpty() ? new ChunkPos(level.getSharedSpawnPos()) : visited.getLast().centre();
-        List<RunArea> taken = new ArrayList<>(visited);
-        taken.addAll(alsoTaken);
+        return candidates(server, dimension, count, unsuitable(level(server, dimension)), random, alsoTaken);
+    }
+
+    /**
+     * {@link #candidates(MinecraftServer, ResourceKey, int, RandomSource, List)} with the centre check given, picking
+     * with the dimension's level random. Public for tests.
+     */
+    public static List<RunArea> candidates(MinecraftServer server, ResourceKey<Level> dimension, int count,
+            Predicate<ChunkPos> unsuitable) {
+        return candidates(server, dimension, count, unsuitable, server.overworld().getRandom(), List.of());
+    }
+
+    /** The dimension's rule for centres to re-pick, or none. */
+    private static Predicate<ChunkPos> unsuitable(ServerLevel level) {
+        if (level.dimension().equals(Level.OVERWORLD)) {
+            return RunAreaConfig.AVOID_OCEANS.get() ? c -> isOceanCentred(level, c) : c -> false;
+        }
+        if (level.dimension().equals(Level.NETHER)) {
+            return RunAreaConfig.AVOID_LAVA_SEAS.get() ? c -> isLavaSeaCentred(level, c) : c -> false;
+        }
+        return c -> false;
+    }
+
+    private static List<RunArea> candidates(MinecraftServer server, ResourceKey<Level> dimension, int count,
+            Predicate<ChunkPos> unsuitable, RandomSource random, List<RunArea> alsoTaken) {
+        ServerLevel level = level(server, dimension);
+        ChunkPos origin = origin(server, level);
+        List<RunArea> taken = taken(server, dimension, alsoTaken);
+        int maxCentre = maxCentreChunk(level);
         List<RunArea> picked = new ArrayList<>();
         for (int i = 0; i < count; i++) {
-            RunArea area = choose(random, origin, taken, unsuitable).orElseGet(() -> {
+            RunArea area = choose(random, dimension, origin, taken, unsuitable, maxCentre).orElseGet(() -> {
                 // E.g. the current area is deep in a huge ocean: better an ocean Run area (with a stone spawn block)
                 // than no Prestige.
-                McIncrementalPrestige.LOGGER.warn("Every candidate Run area was unsuitable (ocean); ignoring the check");
-                return choose(random, origin, taken, c -> false).orElseThrow(() -> new IllegalStateException(
-                        "No free Run area found after " + MAX_ATTEMPTS + " attempts"));
+                McIncrementalPrestige.LOGGER.warn("Every candidate Run area in {} was unsuitable (ocean or lava sea); "
+                        + "ignoring the check", dimension.location());
+                return choose(random, dimension, origin, taken, c -> false, maxCentre)
+                        .orElseThrow(() -> new IllegalStateException("No free Run area found after " + MAX_ATTEMPTS + " attempts"));
             });
             taken.add(area);
             picked.add(area);
@@ -127,19 +200,148 @@ public final class RunAreas {
     }
 
     /**
-     * Starts a Run in {@code area} (from {@link #candidates}): records it as current, fits the world border to it and
-     * moves the world spawn to its safe spawn point, waiting for the new spawn chunks ({@link #loadSpawnChunks}).
-     * Doesn't move any player: call {@link #teleport} for each.
+     * One Candidate area in {@code dimension} holding the start of one of {@code structures} (the fortress bias), picked
+     * like {@link #candidates(MinecraftServer, ResourceKey, int, RandomSource, List)}, then moved to the GT grid chunk
+     * nearest the closest such structure start found around the picked point. The start chunk is then in the 3x3 area,
+     * so the structure is in its preview. The dimension's centre check applies only if some attempt passes it. Empty if
+     * no free area holds such a start (the structures don't generate in the dimension, or every one near is taken).
+     */
+    public static Optional<RunArea> nearStructure(MinecraftServer server, ResourceKey<Level> dimension, RandomSource random,
+            List<RunArea> alsoTaken, HolderSet<Structure> structures) {
+        ServerLevel level = level(server, dimension);
+        ChunkPos origin = origin(server, level);
+        List<RunArea> taken = taken(server, dimension, alsoTaken);
+        int maxCentre = maxCentreChunk(level);
+        Predicate<ChunkPos> unsuitable = unsuitable(level);
+        int minDistance = RunAreaConfig.MIN_DISTANCE_CHUNKS.get();
+        // The structure start each attempt located (empty: none near its point); the attempts without the centre check
+        // retry the same starts.
+        List<Optional<ChunkPos>> located = new ArrayList<>();
+        for (Predicate<ChunkPos> check : List.of(unsuitable, c -> false)) {
+            for (int attempt = 0; attempt < MAX_STRUCTURE_ATTEMPTS; attempt++) {
+                if (located.size() <= attempt) {
+                    // 1 to 2 minimum distances from the origin, reaching one further every 4 attempts: the nearest ring
+                    // is often crowded by the candidates already picked.
+                    double angle = random.nextDouble() * Mth.TWO_PI;
+                    double distance = minDistance * (1 + random.nextDouble() * (1 + attempt / 4));
+                    BlockPos from = new BlockPos(SectionPos.sectionToBlockCoord((int) Math.round(origin.x + Math.cos(angle) * distance)),
+                            0, SectionPos.sectionToBlockCoord((int) Math.round(origin.z + Math.sin(angle) * distance)));
+                    located.add(structureLocator.locate(level, structures, from));
+                }
+                if (located.get(attempt).isEmpty()) continue;
+                ChunkPos start = located.get(attempt).get();
+                int x = snapToGrid(start.x), z = snapToGrid(start.z);
+                if (Math.abs(x) > maxCentre || Math.abs(z) > maxCentre) continue;
+                RunArea candidate = new RunArea(dimension, new ChunkPos(x, z), RunAreaConfig.RADIUS_CHUNKS.get());
+                if (taken.stream().allMatch(old -> old.distanceChunks(candidate) >= minDistance)
+                        && !check.test(candidate.centre())) return Optional.of(candidate);
+            }
+        }
+        McIncrementalPrestige.LOGGER.info("No free Run area on a structure start in {}: located {}", dimension.location(), located);
+        return Optional.empty();
+    }
+
+    /** Finds the start chunk of the structure start nearest a block position, if any is near. */
+    @FunctionalInterface
+    public interface StructureLocator {
+        Optional<ChunkPos> locate(ServerLevel level, HolderSet<Structure> structures, BlockPos from);
+    }
+
+    /**
+     * The real locator: vanilla's {@code /locate} search ({@code ChunkGenerator.findNearestMapStructure}) within {@link
+     * #STRUCTURE_SEARCH_REGIONS} placement regions, which reads structure placement and checks each possible start,
+     * loading a chunk only to its structure starts when the check can't decide (no terrain is generated).
+     */
+    private static final StructureLocator VANILLA_LOCATOR = (level, structures, from) -> {
+        var found = level.getChunkSource().getGenerator().findNearestMapStructure(level, structures, from, STRUCTURE_SEARCH_REGIONS, false);
+        return found == null ? Optional.empty() : Optional.of(new ChunkPos(found.getFirst()));
+    };
+
+    private static StructureLocator structureLocator = VANILLA_LOCATOR;
+
+    /**
+     * Runs {@code body} with {@link #nearStructure} locating structures with {@code locator} (tests: the GameTest world
+     * generates no structures), then puts the real locator back.
+     */
+    public static void withStructureLocator(StructureLocator locator, Runnable body) {
+        structureLocator = locator;
+        try {
+            body.run();
+        } finally {
+            structureLocator = VANILLA_LOCATOR;
+        }
+    }
+
+    /**
+     * Where a dimension's new areas are placed around: its last Run area's centre; before its first, the point matching
+     * the world's last Run area (its centre scaled by the two dimensions' coordinate scales, so the Nether starts from
+     * the last Overworld area's centre / 8), or the overworld world spawn before the first Run.
+     */
+    static ChunkPos origin(MinecraftServer server, ServerLevel level) {
+        List<RunArea> visited = RunAreaData.get(server).visited;
+        for (int i = visited.size() - 1; i >= 0; i--) {
+            if (visited.get(i).dimension().equals(level.dimension())) return visited.get(i).centre();
+        }
+        double x, z, fromScale;
+        if (visited.isEmpty()) {
+            BlockPos spawn = server.overworld().getSharedSpawnPos();
+            x = spawn.getX();
+            z = spawn.getZ();
+            fromScale = scale(server.overworld());
+        } else {
+            RunArea last = visited.getLast();
+            x = last.middleX();
+            z = last.middleZ();
+            fromScale = scale(level(server, last));
+        }
+        double factor = fromScale / scale(level);
+        return new ChunkPos(SectionPos.blockToSectionCoord(Mth.floor(x * factor)),
+                SectionPos.blockToSectionCoord(Mth.floor(z * factor)));
+    }
+
+    /** The dimension's earlier Run areas and {@code alsoTaken}: what new areas keep their distance from. */
+    private static List<RunArea> taken(MinecraftServer server, ResourceKey<Level> dimension, List<RunArea> alsoTaken) {
+        List<RunArea> taken = new ArrayList<>();
+        for (RunArea area : RunAreaData.get(server).visited) if (area.dimension().equals(dimension)) taken.add(area);
+        taken.addAll(alsoTaken);
+        return taken;
+    }
+
+    /** The dimension's coordinate scale: 8 in the Nether, 1 in the Overworld and End. */
+    public static double scale(ServerLevel level) {
+        return level.dimensionType().coordinateScale();
+    }
+
+    private static int maxCentreChunk(ServerLevel level) {
+        return (int) (MAX_CENTRE_CHUNK / Math.max(1.0, scale(level)));
+    }
+
+    /**
+     * Starts a Run in {@code area} (from {@link #candidates}): records it as current and fits the world border to it.
+     * In the Overworld, also moves the world spawn to its safe spawn point, waiting for the new spawn chunks ({@link
+     * #loadSpawnChunks}); in another dimension the world spawn stays (it is the overworld's) and the area's spawn
+     * point is found now, before the Run snapshot, so a fallback platform is part of the snapshot. Doesn't move any
+     * player: call {@link #teleport} for each.
+     *
+     * <p>The border set is always the overworld's, centred on the area's centre times the Run dimension's coordinate
+     * scale: vanilla copies the overworld border to the other dimensions (dividing the centre by their scale), saves it
+     * and sends it to clients, while a border set on another level directly is neither saved nor synced.
      */
     public static RunArea beginRun(MinecraftServer server, RunArea area) {
         RunAreaData data = RunAreaData.get(server);
-        ServerLevel level = server.overworld();
+        ServerLevel level = level(server, area);
         data.visited.add(area);
         data.setDirty();
 
-        WorldBorder border = level.getWorldBorder();
-        border.setCenter(area.middleX(), area.middleZ());
+        double scale = scale(level);
+        WorldBorder border = server.overworld().getWorldBorder();
+        border.setCenter(area.middleX() * scale, area.middleZ() * scale);
         border.setSize(area.sizeBlocks());
+        if (!level.dimension().equals(Level.OVERWORLD)) {
+            McIncrementalPrestige.LOGGER.info("Run area {} in {}: spawn point {}", area.centre(),
+                    area.dimension().location(), spawnPoint(level, area));
+            return area;
+        }
         level.setDefaultSpawnPos(spawnPoint(level, area), 0);
         long start = System.nanoTime();
         int loaded = loadSpawnChunks(level);
@@ -185,25 +387,56 @@ public final class RunAreas {
         return isOcean(biome);
     }
 
+    /**
+     * Whether the chunk's middle column is a lava sea: going down from {@link #CEILING_SPAWN_TOP}, the first block
+     * under air is lava. Read from the generator's base terrain (noise and fluid levels, no carvers or features):
+     * doesn't load or generate the chunk, so rejecting a candidate is cheap.
+     */
+    public static boolean isLavaSeaCentred(ServerLevel level, ChunkPos chunk) {
+        ServerChunkCache chunks = level.getChunkSource();
+        NoiseColumn column = chunks.getGenerator().getBaseColumn(chunk.getMiddleBlockX(), chunk.getMiddleBlockZ(),
+                level, chunks.randomState());
+        boolean underAir = false;
+        for (int y = spawnSearchTop(level); y > level.getMinBuildHeight(); y--) {
+            BlockState state = column.getBlock(y);
+            if (state.isAir()) {
+                underAir = true;
+            } else if (underAir) {
+                return state.getFluidState().is(FluidTags.LAVA);
+            }
+        }
+        return false;
+    }
+
     /** Ocean and deep ocean biomes, by the vanilla tags (modded oceans tag themselves too). */
     public static boolean isOcean(Holder<Biome> biome) {
         return biome.is(BiomeTags.IS_OCEAN) || biome.is(BiomeTags.IS_DEEP_OCEAN);
     }
 
     /**
-     * Moves a player to the Run area's spawn point (the world spawn while it is still safe and in the area) and makes them respawn there: a bed or anchor respawn point from an
-     * earlier Run is forgotten. Works from any dimension, even from inside a portal ({@link RunDimensionLock}).
+     * Moves a player to the Run area's spawn point, in its Run dimension, and makes them respawn there: a bed or anchor
+     * respawn point from an earlier Run is forgotten. In the Overworld the spawn point is the world spawn while it is
+     * still safe and in the area, and the player respawns at the world spawn; in another dimension it is found again
+     * ({@link #spawnPoint}, deterministic) and the player's respawn point is forced to it there. Works from any
+     * dimension, even from inside a portal ({@link RunDimensionLock}).
      */
     public static void teleport(ServerPlayer player, RunArea area) {
-        ServerLevel level = player.getServer().overworld();
-        BlockPos spawn = level.getSharedSpawnPos();
-        if (!area.contains(spawn) || !isSafeSpawn(level, spawn)) {
-            // Not this area's spawn, or the world changed under it since beginRun (e.g. a spring flowed once the area
-            // started ticking): find a safe one again and keep the world spawn in step.
+        ServerLevel level = level(player.getServer(), area);
+        BlockPos spawn;
+        if (level.dimension().equals(Level.OVERWORLD)) {
+            spawn = level.getSharedSpawnPos();
+            if (!area.contains(spawn) || !isSafeSpawn(level, spawn)) {
+                // Not this area's spawn, or the world changed under it since beginRun (e.g. a spring flowed once the
+                // area started ticking): find a safe one again and keep the world spawn in step.
+                spawn = spawnPoint(level, area);
+                level.setDefaultSpawnPos(spawn, 0);
+            }
+            player.setRespawnPosition(Level.OVERWORLD, null, 0, false, false);
+        } else {
             spawn = spawnPoint(level, area);
-            level.setDefaultSpawnPos(spawn, 0);
+            // Forced: respawn here with no bed or anchor, rather than at the overworld's world spawn.
+            player.setRespawnPosition(level.dimension(), spawn, 0, true, false);
         }
-        player.setRespawnPosition(Level.OVERWORLD, null, 0, false, false);
         // Not a portal trip, even for a player standing in a portal: RunDimensionLock stops only portal trips.
         player.portalProcess = null;
         player.teleportTo(level, spawn.getX() + 0.5, spawn.getY(), spawn.getZ() + 0.5, player.getYRot(), player.getXRot());
@@ -211,10 +444,12 @@ public final class RunAreas {
     }
 
     /**
-     * The Run area's spawn point: the safe surface column ({@link #isSafeSpawn}) nearest the area's middle, searched
-     * in square rings outward and never outside the area. If the whole area is unsafe (all sea or lava, possible with
-     * the ocean check off), makes the middle safe: a stone block to stand on and air above it. Loads (generating if
-     * needed) the chunks it searches; deterministic, so calling it again gives the same point.
+     * The Run area's spawn point: the safe column ({@link #isSafeSpawn}) nearest the area's middle, searched in square
+     * rings outward and never outside the area. A column's spot is its surface, or in a dimension with a ceiling (the
+     * Nether) the highest safe spot below the ceiling, searching down from {@link #CEILING_SPAWN_TOP}. If the whole area
+     * is unsafe (all sea or lava, possible with the ocean check off), makes the middle safe: in the Overworld a stone
+     * block to stand on and air above it; under a ceiling a 3x3 netherrack platform at mid height with air above it.
+     * Loads (generating if needed) the chunks it searches; deterministic, so calling it again gives the same point.
      */
     public static BlockPos spawnPoint(ServerLevel level, RunArea area) {
         int mx = (int) Math.floor(area.middleX()), mz = (int) Math.floor(area.middleZ());
@@ -225,11 +460,12 @@ public final class RunAreas {
                 for (int dz = -ring; dz <= ring; dz++) {
                     if (Math.abs(dx) != ring && Math.abs(dz) != ring) continue; // inside the ring: already checked
                     int x = mx + dx, z = mz + dz;
-                    BlockPos feet = surface(level, x, z);
-                    if (area.contains(feet) && isSafeSpawn(level, feet)) return feet;
+                    BlockPos feet = level.dimensionType().hasCeiling() ? belowCeiling(level, x, z) : surface(level, x, z);
+                    if (feet != null && area.contains(feet) && isSafeSpawn(level, feet)) return feet;
                 }
             }
         }
+        if (level.dimensionType().hasCeiling()) return platform(level, mx, mz);
         BlockPos feet = surface(level, mx, mz);
         level.setBlockAndUpdate(feet.below(), Blocks.STONE.defaultBlockState());
         level.setBlockAndUpdate(feet, Blocks.AIR.defaultBlockState());
@@ -255,6 +491,35 @@ public final class RunAreas {
                 && state.getCollisionShape(level, pos).isEmpty() && !state.is(Blocks.POWDER_SNOW);
     }
 
+    /** A 3x3 netherrack platform at mid height under the ceiling, with two blocks of air above: the feet spot. */
+    private static BlockPos platform(ServerLevel level, int x, int z) {
+        BlockPos feet = new BlockPos(x, Math.min(spawnSearchTop(level), level.getMinBuildHeight() + level.getLogicalHeight() / 2), z);
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                BlockPos column = feet.offset(dx, 0, dz);
+                level.setBlockAndUpdate(column.below(), Blocks.NETHERRACK.defaultBlockState());
+                level.setBlockAndUpdate(column, Blocks.AIR.defaultBlockState());
+                level.setBlockAndUpdate(column.above(), Blocks.AIR.defaultBlockState());
+            }
+        }
+        return feet;
+    }
+
+    /** The highest safe feet spot in the column below the ceiling, searching down; null if there is none. */
+    private static BlockPos belowCeiling(ServerLevel level, int x, int z) {
+        level.getChunk(SectionPos.blockToSectionCoord(x), SectionPos.blockToSectionCoord(z));
+        BlockPos.MutableBlockPos feet = new BlockPos.MutableBlockPos(x, 0, z);
+        for (int y = spawnSearchTop(level); y > level.getMinBuildHeight(); y--) {
+            if (isSafeSpawn(level, feet.setY(y))) return feet.immutable();
+        }
+        return null;
+    }
+
+    /** Where searches under a ceiling start, going down: {@link #CEILING_SPAWN_TOP}, or lower in a shorter dimension. */
+    private static int spawnSearchTop(ServerLevel level) {
+        return Math.min(CEILING_SPAWN_TOP, level.getMinBuildHeight() + level.getLogicalHeight() - 8);
+    }
+
     /** The first block above the highest motion-blocking non-leaf block (fluids count as blocking). */
     private static BlockPos surface(ServerLevel level, int x, int z) {
         level.getChunk(SectionPos.blockToSectionCoord(x), SectionPos.blockToSectionCoord(z));
@@ -266,8 +531,8 @@ public final class RunAreas {
      * area, or the world spawn before the first Run), in a random direction, at least the minimum distance from every
      * {@code taken} area (earlier Run areas and the candidates already picked) and not {@code unsuitable}.
      */
-    private static Optional<RunArea> choose(RandomSource random, ChunkPos origin, List<RunArea> taken,
-            Predicate<ChunkPos> unsuitable) {
+    private static Optional<RunArea> choose(RandomSource random, ResourceKey<Level> dimension, ChunkPos origin,
+            List<RunArea> taken, Predicate<ChunkPos> unsuitable, int maxCentre) {
         int minDistance = RunAreaConfig.MIN_DISTANCE_CHUNKS.get();
         for (int attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
             double angle = random.nextDouble() * Mth.TWO_PI;
@@ -276,8 +541,8 @@ public final class RunAreas {
             double distance = minDistance * (1 + random.nextDouble() * (1 + attempt / 100));
             int x = snapToGrid(origin.x + Math.cos(angle) * distance);
             int z = snapToGrid(origin.z + Math.sin(angle) * distance);
-            if (Math.abs(x) > MAX_CENTRE_CHUNK || Math.abs(z) > MAX_CENTRE_CHUNK) continue;
-            RunArea candidate = new RunArea(new ChunkPos(x, z), RunAreaConfig.RADIUS_CHUNKS.get());
+            if (Math.abs(x) > maxCentre || Math.abs(z) > maxCentre) continue;
+            RunArea candidate = new RunArea(dimension, new ChunkPos(x, z), RunAreaConfig.RADIUS_CHUNKS.get());
             if (taken.stream().allMatch(old -> old.distanceChunks(candidate) >= minDistance)
                     && !unsuitable.test(candidate.centre())) return Optional.of(candidate);
         }

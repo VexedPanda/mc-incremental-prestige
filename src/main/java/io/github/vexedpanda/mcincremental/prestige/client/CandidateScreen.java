@@ -6,6 +6,7 @@ import java.util.List;
 import io.github.vexedpanda.mcincremental.prestige.McIncrementalPrestige;
 import io.github.vexedpanda.mcincremental.prestige.controller.CandidateArea;
 import io.github.vexedpanda.mcincremental.prestige.controller.CandidateAreas;
+import io.github.vexedpanda.mcincremental.prestige.controller.ClosedDimension;
 import io.github.vexedpanda.mcincremental.prestige.network.CancelPrestigePayload;
 import io.github.vexedpanda.mcincremental.prestige.network.CandidatesPayload;
 import io.github.vexedpanda.mcincremental.prestige.network.ChooseCandidatePayload;
@@ -30,9 +31,10 @@ import net.minecraft.util.FormattedCharSequence;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 /**
- * The Candidate selection screen (#78): one row of cards per dimension, each card one Candidate area with its biome,
+ * The Candidate selection screen (#78): one row of cards per Run dimension, each card one Candidate area with its biome,
  * undiscovered natural blocks, GT ore veins (ores new to the world marked, #79) and structures. Clicking a card sends {@link ChooseCandidatePayload}, and the Cancel button {@link
- * CancelPrestigePayload}; the server decides whether it counts and closes every screen once a choice is made or the
+ * CancelPrestigePayload}. Run dimensions whose gate is closed are greyed-out rows listing their gate's items, each
+ * marked ✔ or ✘. The server decides whether it counts and closes every screen once a choice is made or the
  * Prestige is cancelled. Holds no game logic: everything shown comes from the {@link
  * CandidatesPayload}. Doesn't pause the game, so the integrated server keeps handling the choice.
  */
@@ -46,11 +48,14 @@ public class CandidateScreen extends Screen {
     private static final int ROW_LABEL_HEIGHT = 12;
     private static final int BOTTOM = 32;
 
+    /** Height of a closed dimension's row: its label and its gate's items. */
+    private static final int CLOSED_ROW_HEIGHT = 2 * ROW_LABEL_HEIGHT + 2;
+
     private final CandidatesPayload payload;
     /** Each row's dimension label and the y it is drawn at, laid out by {@link #init}. */
     private final List<RowLabel> rowLabels = new ArrayList<>();
 
-    private record RowLabel(Component name, int y) {}
+    private record RowLabel(Component name, int y, int colour) {}
 
     public CandidateScreen(CandidatesPayload payload) {
         super(Component.translatable(KEY + "title"));
@@ -62,13 +67,14 @@ public class CandidateScreen extends Screen {
         List<CandidatesPayload.Row> rows = payload.rows();
         int columns = rows.stream().mapToInt(row -> row.candidates().size()).max().orElse(1);
         int cardWidth = Math.max(60, Math.min(MAX_CARD_WIDTH, (width - 2 * GUTTER - (columns - 1) * GAP) / columns));
-        int rowHeight = Math.max(40, (height - TOP - BOTTOM) / Math.max(1, rows.size()));
+        int closedHeight = payload.closed().size() * CLOSED_ROW_HEIGHT;
+        int rowHeight = Math.max(40, (height - TOP - BOTTOM - closedHeight) / Math.max(1, rows.size()));
         int cardHeight = Math.min(MAX_CARD_HEIGHT, rowHeight - ROW_LABEL_HEIGHT - GAP);
         int number = 0;
         int y = TOP;
         rowLabels.clear();
         for (CandidatesPayload.Row row : rows) {
-            rowLabels.add(new RowLabel(dimensionName(row.dimension().location()), y + 2));
+            rowLabels.add(new RowLabel(dimensionName(row.dimension().location()), y + 2, 0xFFFFA0));
             int rowWidth = row.candidates().size() * cardWidth + (row.candidates().size() - 1) * GAP;
             int x = (width - rowWidth) / 2;
             for (CandidateArea candidate : row.candidates()) {
@@ -76,6 +82,12 @@ public class CandidateScreen extends Screen {
                 x += cardWidth + GAP;
             }
             y += ROW_LABEL_HEIGHT + cardHeight + GAP;
+        }
+        // Closed dimensions, greyed out: the gate's items, each marked known or missing.
+        for (ClosedDimension closed : payload.closed()) {
+            rowLabels.add(new RowLabel(Component.translatable(KEY + "closed", dimensionName(closed.dimension().location())), y + 2, 0x808080));
+            rowLabels.add(new RowLabel(CandidateAreas.requirements(closed), y + 2 + ROW_LABEL_HEIGHT, 0x808080));
+            y += CLOSED_ROW_HEIGHT;
         }
         addRenderableWidget(Button.builder(Component.translatable(KEY + "game_menu"), button -> minecraft.setScreen(new PauseScreen(true)))
                 .bounds(width / 2 - 124, height - BOTTOM + 6, 120, 20).build());
@@ -91,7 +103,7 @@ public class CandidateScreen extends Screen {
         super.render(graphics, mouseX, mouseY, partialTick);
         graphics.drawCenteredString(font, title, width / 2, 12, 0xFFFFFF);
         graphics.drawCenteredString(font, Component.translatable(KEY + "hint"), width / 2, 26, 0xA0A0A0);
-        for (RowLabel label : rowLabels) graphics.drawCenteredString(font, label.name(), width / 2, label.y(), 0xFFFFA0);
+        for (RowLabel label : rowLabels) graphics.drawCenteredString(font, label.name(), width / 2, label.y(), label.colour());
     }
 
     @Override

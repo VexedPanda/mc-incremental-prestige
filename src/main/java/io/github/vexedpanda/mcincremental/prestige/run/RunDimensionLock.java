@@ -3,6 +3,7 @@ package io.github.vexedpanda.mcincremental.prestige.run;
 import io.github.vexedpanda.mcincremental.prestige.McIncrementalPrestige;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.TickTask;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
@@ -10,12 +11,13 @@ import net.minecraft.world.level.LevelAccessor;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.entity.EntityTravelToDimensionEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.level.BlockEvent;
 
 /**
  * A Run stays in its Run dimension, which only changes at Prestige (pack ADR-0008): during a Run, lighting a Nether
- * portal frame fails and no portal (Nether, End, End gateway) moves anything. Before the world's first Run, portals
- * work as usual. Server thread only.
+ * portal frame fails and no portal (Nether, End, End gateway) moves anything, and a player who respawns in another
+ * dimension is moved back. Before the world's first Run, portals work as usual. Server thread only.
  */
 @EventBusSubscriber(modid = McIncrementalPrestige.MODID)
 public final class RunDimensionLock {
@@ -49,6 +51,24 @@ public final class RunDimensionLock {
         if (entity instanceof ServerPlayer player) {
             player.displayClientMessage(Component.translatable(BLOCKED_KEY), true);
         }
+    }
+
+    /**
+     * A player who respawns outside the Run dimension is moved back into the Run area a tick later (changing dimension
+     * while being added to a level is unsafe). In a Run outside the Overworld, {@link RunAreas#teleport} forces the
+     * respawn point to the area's spawn point, but vanilla still sends a player to the overworld's world spawn when
+     * that spot is blocked when they die, or when they set a respawn anchor that has since run out.
+     */
+    @SubscribeEvent
+    static void onRespawn(PlayerEvent.PlayerRespawnEvent event) {
+        if (!(event.getEntity() instanceof ServerPlayer player) || event.isEndConquered()) return;
+        MinecraftServer server = player.getServer();
+        RunAreas.current(server).ifPresent(area -> {
+            if (player.level().dimension().equals(area.dimension())) return;
+            server.tell(new TickTask(server.getTickCount() + 1, () -> {
+                if (!player.isRemoved() && !player.level().dimension().equals(area.dimension())) RunAreas.teleport(player, area);
+            }));
+        });
     }
 
     private static boolean duringRun(MinecraftServer server) {

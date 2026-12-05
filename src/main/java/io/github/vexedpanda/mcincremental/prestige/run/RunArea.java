@@ -1,14 +1,23 @@
 package io.github.vexedpanda.mcincremental.prestige.run;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.Level;
 
 /**
- * A Run area: the square of chunks a Run is confined to, centred on {@link #centre()} and reaching
- * {@link #radiusChunks()} chunks from it on every side. The radius is fixed when the area is chosen (from
- * {@link RunAreaConfig#RADIUS_CHUNKS}), so changing the config never resizes an earlier area.
+ * A Run area: the square of chunks a Run is confined to, in its Run dimension {@link #dimension()}, centred on
+ * {@link #centre()} and reaching {@link #radiusChunks()} chunks from it on every side. The radius is fixed when the
+ * area is chosen (from {@link RunAreaConfig#RADIUS_CHUNKS}), so changing the config never resizes an earlier area.
+ * Coordinates are the dimension's own (Nether coordinates for a Nether area).
  */
-public record RunArea(ChunkPos centre, int radiusChunks) {
+public record RunArea(ResourceKey<Level> dimension, ChunkPos centre, int radiusChunks) {
+    /** An Overworld Run area. */
+    public RunArea(ChunkPos centre, int radiusChunks) {
+        this(Level.OVERWORLD, centre, radiusChunks);
+    }
+
+
     /** Side length in chunks. */
     public int sizeChunks() {
         return 2 * radiusChunks + 1;
@@ -76,7 +85,7 @@ public record RunArea(ChunkPos centre, int radiusChunks) {
         return Math.abs(chunk.x - centre.x) <= r && Math.abs(chunk.z - centre.z) <= r;
     }
 
-    /** Chebyshev distance between the two areas' centre chunks. */
+    /** Chebyshev distance between the two areas' centre chunks, in chunks of their dimension (ignores dimensions). */
     public int distanceChunks(RunArea other) {
         return Math.max(Math.abs(centre.x - other.centre.x), Math.abs(centre.z - other.centre.z));
     }

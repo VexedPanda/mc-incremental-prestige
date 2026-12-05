@@ -37,8 +37,8 @@ import net.neoforged.neoforge.common.Tags;
 
 /**
  * Reads a Candidate area's preview from its real blocks: generates the area's chunks (they are written to disk like
- * any other generated chunk), then reads the biome at the middle, the GT ore veins and ores, the structures whose
- * starts overlap the area and the blocks in it. Server thread only.
+ * any other generated chunk), in the area's own level, then reads the biome at the middle, the GT ore veins and ores, the
+ * structures whose starts overlap the area and the blocks in it. Server thread only.
  */
 public final class CandidatePreviews {
     private static final boolean GREGTECH_LOADED = ModList.get().isLoaded("gtceu");
@@ -81,12 +81,29 @@ public final class CandidatePreviews {
         return chunks;
     }
 
-    /** The biome at the area's middle column, on the surface, from the generated chunk. */
+    /**
+     * The biome at the area's middle column, on the surface, from the generated chunk. Under a ceiling (the Nether),
+     * where the surface is the bedrock roof, at the first air above a block going down from {@link #CEILING_TOP}
+     * instead (mid height if there is none).
+     */
     private static Optional<ResourceLocation> biome(ServerLevel level, RunArea area) {
         int x = (int) Math.floor(area.middleX()), z = (int) Math.floor(area.middleZ());
-        BlockPos surface = new BlockPos(x, level.getHeight(Heightmap.Types.WORLD_SURFACE, x, z), z);
-        return key(level.getBiome(surface));
+        if (!level.dimensionType().hasCeiling()) {
+            return key(level.getBiome(new BlockPos(x, level.getHeight(Heightmap.Types.WORLD_SURFACE, x, z), z)));
+        }
+        int top = Math.min(CEILING_TOP, level.getMinBuildHeight() + level.getLogicalHeight() - 8);
+        int found = level.getMinBuildHeight() + level.getLogicalHeight() / 2;
+        for (int y = top; y > level.getMinBuildHeight(); y--) {
+            if (level.getBlockState(new BlockPos(x, y, z)).isAir() && !level.getBlockState(new BlockPos(x, y - 1, z)).isAir()) {
+                found = y;
+                break;
+            }
+        }
+        return key(level.getBiome(new BlockPos(x, found, z)));
     }
+
+    /** Where the biome search under a ceiling starts, going down (the Nether's roof is at y 123 to 127). */
+    private static final int CEILING_TOP = 120;
 
     /** The biome at the area's middle at sea level, from the biome source: generates nothing. */
     public static Optional<ResourceLocation> sourceBiome(ServerLevel level, RunArea area) {

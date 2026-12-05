@@ -15,8 +15,8 @@ import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
  */
 @EventBusSubscriber(modid = McIncrementalPrestige.MODID, bus = EventBusSubscriber.Bus.MOD)
 public final class CandidateNetwork {
-    /** "2" added {@link CancelPrestigePayload}. */
-    private static final String VERSION = "2";
+    /** "2" added {@link CancelPrestigePayload}; "3" added closed Run dimensions to {@link CandidatesPayload}. */
+    private static final String VERSION = "3";
 
     private CandidateNetwork() {}
 

@@ -20,7 +20,7 @@ Pack `GLOSSARY.md`: **Discovery**; decision: pack ADR-0009; ticket VexedPanda/Mc
 
 ## Scan bounds
 
-- Only the current Run area's own chunks (centre ± `radiusChunks`, overworld), not the sweep margin, and only chunks already loaded (`getChunkNow`): the scan never loads or generates a chunk. No Run yet: only players are scanned.
+- Only the current Run area's own chunks (centre ± `radiusChunks`, in the Run's dimension: `RunAreas.level`), not the sweep margin, and only chunks already loaded (`getChunkNow`): the scan never loads or generates a chunk. No Run yet: only players are scanned.
 - Read only: slots and tanks are read, never extracted.
 - Skipped: EMC barrels and intakes (their handlers are the world balance), and containers with an unrolled loot table (reading them would roll the loot).
 - Each block entity's unsided handler is read; a block with none is read through each side's handler.

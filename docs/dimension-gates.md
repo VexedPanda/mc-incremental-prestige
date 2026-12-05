@@ -1,6 +1,6 @@
 # Dimension gates
 
-Pack `GLOSSARY.md`: **Dimension gate**, **Run dimension**; decision: pack ADR-0008; spec VexedPanda/Mc-incremental#123, slice 1. A Run dimension other than the Overworld can be picked for a Run once its gate has opened. A gate opens the first time the world's Knowledge holds everything it needs, and then stays open for good. Runs in the Nether and End aren't implemented yet (slices 2 and 3), so for now an open gate only earns its advancement and announcement. Everything is in `gate/`.
+Pack `GLOSSARY.md`: **Dimension gate**, **Run dimension**; decision: pack ADR-0008; spec VexedPanda/Mc-incremental#123, slice 1. A Run dimension other than the Overworld can be picked for a Run once its gate has opened. A gate opens the first time the world's Knowledge holds everything it needs, and then stays open for good. Nether Runs are offered once the Nether's gate is open (slice 2, [`run-dimension.md`](run-dimension.md)); End Runs aren't implemented yet (slice 3), so for now the End's open gate only earns its advancement and announcement. Everything is in `gate/`.
 
 ## Gates
 
@@ -12,7 +12,8 @@ Pack `GLOSSARY.md`: **Dimension gate**, **Run dimension**; decision: pack ADR-00
 - The requirements are data in one place: `DimensionGates.NETHER`/`END` (`DimensionGate` records), checked in `DimensionGates.GATES` order so one check can open the Nether's gate and then the End's.
 - A requirement matches by item, whatever its components: a damaged Flint and Steel counts.
 - The End's gate never opens before the Nether's, so a traded Ender Pearl can't skip the Nether.
-- API: `DimensionGates.isOpen(server, dimension)` (the Overworld is always open), `isLatched(server, item)`, `gate(dimension)`.
+- API: `DimensionGates.isOpen(server, dimension)` (the Overworld is always open), `offersRuns(server, dimension)` (open and its Runs implemented: what a Prestige offers candidates in), `isLatched(server, item)`, `gate(dimension)`, `RUN_DIMENSIONS` (Overworld, Nether, End: the order a Prestige offers and numbers them).
+- **At Prestige:** a closed gate's dimension is shown greyed out beside the candidates, on the screen and in chat, with each required item marked ✔ (latched) or ✘ ([`candidate-areas.md`](candidate-areas.md)).
 
 ## Latching
 
@@ -34,7 +35,7 @@ A **Prestige** tab (`data/mcincremental_prestige/advancement/prestige/`): "A Fre
 ## Announcement
 
 - When a gate opens, every player in any level gets one bold gold chat message, the same all-players loop as Discovery's, and the opening is logged.
-- The text comes from lang keys `mcincremental_prestige.gate.opened.<namespace>.<dimension>`, with a `.later_update` variant ("The Nether's Dimension gate has opened! Nether Runs arrive in a later update.") used while the gate's `runsAvailable` flag is off. Slices 2 and 3 turn the flag on for their dimension, which switches to "Pick the Nether at your next Prestige."
+- The text comes from lang keys `mcincremental_prestige.gate.opened.<namespace>.<dimension>`, with a `.later_update` variant ("The Nether's Dimension gate has opened! Nether Runs arrive in a later update.") used while the gate's `runsAvailable` flag is off. Slice 2 turned it on for the Nether ("Pick the Nether at your next Prestige."); slice 3 does the End.
 - A late joiner gets a personal version (`mcincremental_prestige.gate.opened_while_away.…`) only when a login award actually completes the gate advancement for them (its progress before and after), so once, not on every login. Players online at the opening get only the server-wide message.
 
 ## Tests
