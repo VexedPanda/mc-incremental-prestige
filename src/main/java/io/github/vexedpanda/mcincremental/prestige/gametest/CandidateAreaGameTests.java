@@ -52,7 +52,8 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 /**
  * A Prestige is two steps: {@code /prestige} offers 3 Candidate areas; {@code /prestige choose <n>} sweeps the old Run
  * area, converts ender chests and starts the Run in candidate n's area. {@code /prestige cancel} withdraws the
- * candidates instead. Each test Prestiges, so each has its own batch.
+ * candidates instead, and the next Prestige in the same Run offers them again. Each test Prestiges, so each has its own
+ * batch.
  */
 @GameTestHolder(McIncrementalPrestige.MODID)
 @PrefixGameTestTemplate(false)
@@ -482,6 +483,7 @@ public class CandidateAreaGameTests {
         BlockPos[] placed = new BlockPos[1];
         BigInteger[] balance = new BigInteger[1];
         Vec3[] movedTo = new Vec3[1];
+        List<RunArea> cancelled = new ArrayList<>();
         helper.startSequence()
                 .thenWaitUntil(() -> GameTests.assertEmcMapBuilt(helper))
                 .thenExecute(() -> {
@@ -499,6 +501,7 @@ public class CandidateAreaGameTests {
                     balance[0] = WorldEmc.balance(server);
                     PrestigeGameTests.runPrestigeCommand(helper);
                     helper.assertTrue(CandidateAreas.offered(server).size() == 3, "The Prestige should offer 3 candidates");
+                    CandidateAreas.offered(server).forEach(c -> cancelled.add(c.area()));
                     messages.clear();
 
                     int result = cancel(helper);
@@ -528,14 +531,26 @@ public class CandidateAreaGameTests {
                 .thenExecute(() -> {
                     helper.assertTrue(player[0].position().distanceTo(movedTo[0]) < 0.01,
                             "Once cancelled, players can move again: expected " + movedTo[0] + ", got " + player[0].position());
-                    // A later Prestige works as usual: its choice sweeps what the cancelled one left.
-                    PrestigeGameTests.runPrestigeAndChoose(helper);
+                    // The next Prestige in the same Run offers the cancelled one's areas again, in order.
+                    PrestigeGameTests.runPrestigeCommand(helper);
+                    List<RunArea> again = CandidateAreas.offered(server).stream().map(CandidateArea::area).toList();
+                    helper.assertTrue(again.equals(cancelled),
+                            "After a cancel, the next Prestige should offer the same candidates: expected " + cancelled + ", got " + again);
+                    helper.assertTrue(choose(helper, 1) == 1, "Choosing candidate 1 should start a Run");
+                    helper.assertTrue(RunAreas.current(server).equals(Optional.of(cancelled.get(0))),
+                            "The Run should start in the re-offered candidate 1");
+                    // That choice sweeps what the cancelled Prestige left.
                     ServerLevel level = server.overworld();
                     helper.assertTrue(level.getBlockState(placed[0]).isAir(), "The later Prestige should sweep the diamond block");
                     helper.assertTrue(player[0].getEnderChestInventory().isEmpty(), "The later Prestige should convert the ender chest");
                     long gold = 3 * IEMCProxy.INSTANCE.getValue(Items.GOLD_INGOT);
                     PrestigeSweepGameTests.assertCredited(helper, balance[0], PrestigeSweepGameTests.diamondBlockEmc(helper) + gold);
                     helper.assertFalse(RunAreas.current(server).equals(Optional.of(area[0])), "The later Prestige should start a new Run");
+                    // Nothing parked survives a choice: the next Prestige offers fresh candidates.
+                    PrestigeGameTests.runPrestigeCommand(helper);
+                    helper.assertFalse(CandidateAreas.offered(server).stream().map(CandidateArea::area).toList().equals(cancelled),
+                            "After a choice, the next Prestige should offer fresh candidates");
+                    CandidateAreas.withdraw(server);
                 })
                 .thenExecute(() -> {
                     player[0].discard();

@@ -37,13 +37,15 @@ public final class Prestige {
      * Starts a Prestige for the world, the first of its two steps: offers {@link CandidateAreas#COUNT} Candidate areas
      * for the next Run, previewed from their generated chunks, holding every player still until one is chosen ({@link
      * #choose}) or the Prestige is cancelled ({@link #cancel}). Nothing is swept, converted or credited yet: the old
-     * Run is left untouched until the choice. While candidates are already offered, it re-rolls them.
+     * Run is left untouched until the choice. After a cancel in the same Run it offers the same areas again; while
+     * candidates are already offered, it re-rolls them.
      *
      * @return the Candidate areas now offered
      */
     public static List<CandidateArea> offer(MinecraftServer server) {
         boolean reroll = CandidateAreas.isOffered(server);
-        CandidateAreas.offerFresh(server);
+        if (reroll) CandidateAreas.offerFresh(server);
+        else CandidateAreas.offerParkedOrFresh(server);
         McIncrementalPrestige.LOGGER.info(reroll ? "Prestige: re-rolled the Candidate areas" : "Prestige: Candidate areas offered");
         return CandidateAreas.offered(server);
     }
@@ -105,7 +107,7 @@ public final class Prestige {
      */
     public static boolean cancel(MinecraftServer server) {
         if (!CandidateAreas.isOffered(server)) return false;
-        CandidateAreas.withdraw(server);
+        CandidateAreas.park(server);
         for (ServerPlayer player : players(server)) {
             // Nothing is offered any more: this closes the player's Candidate selection screen.
             CandidateNetwork.send(player);

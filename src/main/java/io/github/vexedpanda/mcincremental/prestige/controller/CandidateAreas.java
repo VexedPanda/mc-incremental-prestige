@@ -83,15 +83,49 @@ public final class CandidateAreas {
     }
 
     /**
-     * Withdraws any candidates on offer, as if none had been: no Run starts and players are released. For a cancelled
-     * Prestige ({@link Prestige#cancel}), a choice ({@link #take}) and GameTests, which share one persistent world and
-     * must not leave it mid-choice.
+     * Withdraws any candidates on offer, and any parked by a cancel, as if none had been: no Run starts and players are
+     * released. For a choice ({@link #take}) and GameTests, which share one persistent world and must not leave it
+     * mid-choice.
      */
     public static void withdraw(MinecraftServer server) {
         CandidateAreaData data = CandidateAreaData.get(server);
         data.groups.clear();
+        data.parked.clear();
         data.setDirty();
         ChoosingFreeze.release();
+    }
+
+    /**
+     * Withdraws the candidates on offer for a cancelled Prestige ({@link Prestige#cancel}) but keeps them, so the next
+     * Prestige in the same Run offers the same areas again ({@link #offerParkedOrFresh}). Players are released.
+     */
+    static void park(MinecraftServer server) {
+        CandidateAreaData data = CandidateAreaData.get(server);
+        data.parked.clear();
+        data.parked.putAll(data.groups);
+        data.parkedRun = RunAreas.runNumber(server);
+        data.groups.clear();
+        data.setDirty();
+        ChoosingFreeze.release();
+    }
+
+    /**
+     * Offers the candidates a cancel parked, if they were offered in the current Run, with their new-ore and
+     * undiscovered-block marks read again from the world's Knowledge as it stands now; otherwise picks fresh ones
+     * ({@link #offerFresh}).
+     */
+    static void offerParkedOrFresh(MinecraftServer server) {
+        CandidateAreaData data = CandidateAreaData.get(server);
+        if (data.parked.isEmpty() || data.parkedRun != RunAreas.runNumber(server)) {
+            offerFresh(server);
+            return;
+        }
+        NewOres newOres = NewOres.of(server.overworld());
+        data.groups.clear();
+        data.parked.forEach((dimension, candidates) -> data.groups.put(dimension, candidates.stream()
+                .map(c -> new CandidateArea(c.area(), NewBlocks.mark(server, newOres.mark(c.preview())))).toList()));
+        data.parked.clear();
+        data.setDirty();
     }
 
     /**
@@ -127,6 +161,7 @@ public final class CandidateAreas {
         }
         CandidateAreaData data = CandidateAreaData.get(server);
         data.groups.clear();
+        data.parked.clear();
         data.groups.put(Level.OVERWORLD, List.copyOf(candidates));
         data.setDirty();
         McIncrementalPrestige.LOGGER.info("Candidate areas: generated and previewed {} areas in {} ms ({} offering something new)",
