@@ -54,7 +54,7 @@ The marks show in the chat listing and on the screen as "Gold (new)" in green, i
 
 Each preview also marks its **undiscovered** natural blocks (`preview.newBlocks`, sorted; `preview.NewBlocks`), read with the new ores when the candidates are offered: the preview's blocks whose item has EMC (`IEMCProxy.hasValue`) and isn't in the world's Knowledge (`WorldEmc.knows`), e.g. clay, sand or obsidian before anyone has held them. Blocks with no EMC (bedrock) are never undiscovered. They count towards the bias like new ores: an area with an undiscovered block offers something new. The rule is then only waived when no ore is new anywhere **and** none of the first 3 areas has an undiscovered block.
 
-They show in the chat listing as "Undiscovered: Clay, Obsidian" (or "none") and on the card as a green "Undiscovered: Clay, Obsidian" line at the end of the card (last, so a card cut short by a long list keeps its veins and structures), by item name.
+They show in the chat listing as "Undiscovered: Clay, Obsidian" (or "none") and on the card as a green "Undiscovered: Clay, Obsidian" line right under the card's title (so a card cut short by long vein or structure lists still shows it; the tooltip has everything), by item name.
 
 ## The selection screen
 

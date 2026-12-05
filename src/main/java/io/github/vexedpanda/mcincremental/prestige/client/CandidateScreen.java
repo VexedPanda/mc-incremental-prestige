@@ -153,17 +153,17 @@ public class CandidateScreen extends Screen {
         CandidatePreview preview = candidate.preview();
         List<Component> lines = new ArrayList<>();
         lines.add(Component.translatable(KEY + "candidate", number, biomeName(preview)).withStyle(ChatFormatting.BOLD));
+        // Right under the title, so a card cut short (it ends in "...", the tooltip has the rest) still shows it.
+        if (!preview.newBlocks().isEmpty()) {
+            lines.add(Component.translatable(KEY + "undiscovered", CandidateAreas.blockNames(preview.newBlocks()))
+                    .withStyle(ChatFormatting.GREEN));
+        }
         lines.add(Component.translatable(KEY + "veins").withStyle(ChatFormatting.GOLD));
         if (preview.veins().isEmpty()) lines.add(Component.translatable(CandidateAreas.NONE_KEY).withStyle(ChatFormatting.DARK_GRAY));
         for (OreVein vein : preview.veins()) lines.add(veinText(vein, preview));
         lines.add(Component.translatable(KEY + "structures").withStyle(ChatFormatting.AQUA));
         if (preview.structures().isEmpty()) lines.add(Component.translatable(CandidateAreas.NONE_KEY).withStyle(ChatFormatting.DARK_GRAY));
         for (ResourceLocation structure : preview.structures()) lines.add(structureName(structure));
-        // Last: in a young world it can be long, and a card cut short cuts it rather than the veins.
-        if (!preview.newBlocks().isEmpty()) {
-            lines.add(Component.translatable(KEY + "undiscovered", CandidateAreas.blockNames(preview.newBlocks()))
-                    .withStyle(ChatFormatting.GREEN));
-        }
         return lines;
     }
 
