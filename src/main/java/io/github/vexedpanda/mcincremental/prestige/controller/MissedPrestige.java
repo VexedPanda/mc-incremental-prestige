@@ -82,7 +82,8 @@ public final class MissedPrestige {
      */
     private static void showCandidates(ServerPlayer player) {
         var server = player.getServer();
-        CandidateAreas.list(player);
+        // While the search runs, the candidates are listed in chat once it finishes, to everyone online then.
+        if (!CandidateSearch.isSearching(server)) CandidateAreas.list(player);
         // The client is still loading the level while it is added: open its screen a tick later.
         server.tell(new TickTask(server.getTickCount() + 1, () -> {
             if (!player.isRemoved()) CandidateNetwork.send(player);

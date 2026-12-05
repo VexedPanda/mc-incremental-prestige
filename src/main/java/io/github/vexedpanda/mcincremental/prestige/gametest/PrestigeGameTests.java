@@ -9,6 +9,7 @@ import io.github.vexedpanda.mcincremental.prestige.McIncrementalPrestige;
 import io.github.vexedpanda.mcincremental.prestige.gate.DimensionGates;
 import net.minecraft.nbt.CompoundTag;
 import io.github.vexedpanda.mcincremental.prestige.controller.CandidateAreas;
+import io.github.vexedpanda.mcincremental.prestige.controller.CandidateSearch;
 import io.github.vexedpanda.mcincremental.prestige.controller.PrestigeItem;
 import io.github.vexedpanda.mcincremental.prestige.controller.PrestigeItems;
 import io.github.vexedpanda.mcincremental.prestige.emc.WorldEmc;
@@ -263,6 +264,7 @@ public class PrestigeGameTests {
 
             useItem(player, item, false);
             useItem(player, item, true);
+            CandidateSearch.finishNow(server);
 
             helper.assertTrue(CandidateAreas.offered(server).size() == 3, "The confirming sneak-use should offer candidates");
             CandidateAreaGameTests.choose(helper, 1);
@@ -435,10 +437,14 @@ public class PrestigeGameTests {
         return out;
     }
 
-    /** Runs {@code /prestige} as the server console: offers Candidate areas (sweeping nothing), or re-rolls them. */
+    /**
+     * Runs {@code /prestige} as the server console, then the candidate search to its end within this tick ({@link
+     * CandidateSearch#finishNow}): offers Candidate areas (sweeping nothing), or re-rolls them.
+     */
     static void runPrestigeCommand(GameTestHelper helper) {
         MinecraftServer server = helper.getLevel().getServer();
         server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "prestige");
+        CandidateSearch.finishNow(server);
     }
 
     /** A whole Prestige: {@code /prestige}, then {@code /prestige choose 1}, which sweeps and starts a new Run. */
@@ -472,6 +478,7 @@ public class PrestigeGameTests {
     static Runnable saveWorld(GameTestHelper helper) {
         MinecraftServer server = helper.getLevel().getServer();
         CandidateAreas.withdraw(server);
+        CandidateSearch.resetSeams();
         CompoundTag gates = DimensionGates.saveState(server);
         DimensionGates.loadState(server, new CompoundTag());
         DimensionGates.pin(true);
@@ -482,6 +489,7 @@ public class PrestigeGameTests {
         float spawnAngle = level.getSharedSpawnAngle();
         return () -> {
             CandidateAreas.withdraw(server);
+            CandidateSearch.resetSeams();
             DimensionGates.pin(false);
             DimensionGates.loadState(server, gates);
             border.setCenter(x, z);

@@ -7,6 +7,7 @@ import java.util.Map;
 import java.util.Optional;
 
 import io.github.vexedpanda.mcincremental.prestige.McIncrementalPrestige;
+import io.github.vexedpanda.mcincremental.prestige.controller.CandidateSearch;
 import io.github.vexedpanda.mcincremental.prestige.emc.WorldEmc;
 import net.minecraft.world.item.Items;
 import io.github.vexedpanda.mcincremental.prestige.run.RunArea;
@@ -84,6 +85,8 @@ public class RunRestartGameTests {
      * world border from the saved level data as server start does. Players and loaded chunks are untouched.
      */
     static void simulateRestart(MinecraftServer server) {
+        // The candidate search job lives in memory only, as a stop leaves it.
+        CandidateSearch.forget();
         // Shutdown's save: writes each level's saved data and copies the live border into the level data. Forced, as
         // the GameTest level may have saving off.
         server.saveAllChunks(true, false, true);

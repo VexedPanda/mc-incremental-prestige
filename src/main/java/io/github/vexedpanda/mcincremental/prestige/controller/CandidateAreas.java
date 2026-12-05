@@ -5,22 +5,16 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 
 import io.github.vexedpanda.mcincremental.prestige.McIncrementalPrestige;
-import io.github.vexedpanda.mcincremental.prestige.emc.WorldEmc;
 import io.github.vexedpanda.mcincremental.prestige.gate.DimensionGates;
 import io.github.vexedpanda.mcincremental.prestige.preview.CandidatePreview;
-import io.github.vexedpanda.mcincremental.prestige.preview.CandidatePreviews;
-import io.github.vexedpanda.mcincremental.prestige.preview.NewBlocks;
-import io.github.vexedpanda.mcincremental.prestige.preview.NewOres;
 import io.github.vexedpanda.mcincremental.prestige.preview.OreVein;
 import io.github.vexedpanda.mcincremental.prestige.run.RunArea;
-import io.github.vexedpanda.mcincremental.prestige.run.RunAreas;
 import net.minecraft.ChatFormatting;
 import net.minecraft.Util;
-import net.minecraft.core.HolderSet;
-import net.minecraft.core.registries.Registries;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
@@ -31,23 +25,21 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.level.levelgen.structure.BuiltinStructures;
-import net.minecraft.world.level.levelgen.structure.Structure;
 
 /**
  * The world's choosing state between the two steps of a Prestige: the world offers {@link #COUNT} Candidate areas per
- * dimension, each with its preview, until one is chosen ({@link Prestige#choose}) or the Prestige is cancelled
- * ({@link Prestige#cancel}). World-global and saved with the world.
- * While candidates are offered, every player is held still and unhurt ({@link ChoosingFreeze}). Server thread only.
+ * dimension, each with its preview, found by the candidate search ({@link CandidateSearch}) and shown as it finds them,
+ * until one is chosen ({@link Prestige#choose}) or the Prestige is cancelled ({@link Prestige#cancel}). World-global and
+ * saved with the world. While the world is choosing (from the start of the search), every player is held still and
+ * unhurt ({@link ChoosingFreeze}). Server thread only.
  */
 public final class CandidateAreas {
     /** How many Candidate areas a Prestige offers. */
     public static final int COUNT = 3;
     /**
      * How many areas beyond the first {@link #COUNT} a Prestige may try per dimension to offer something new (#79).
-     * Each costs its chunks' generation, about 2 s on a real world.
+     * Each costs its chunks' generation, about 2 s on a real world, within {@link CandidateSearch#SEARCH_BUDGET}.
      */
     public static final int MAX_EXTRA_AREAS = 6;
 
@@ -77,73 +69,95 @@ public final class CandidateAreas {
 
     private CandidateAreas() {}
 
-    /** The Candidate areas on offer, numbered from 1 through the dimension groups in order; empty when no choice is pending. */
+    /**
+     * The Candidate areas players can choose now, numbered from 1 through the dimension groups in order once the
+     * candidate search has finished; while it runs, only the slots shown so far (so the list isn't numbered then:
+     * see {@link #offeredSlots}). Empty when no choice is pending.
+     */
     public static List<CandidateArea> offered(MinecraftServer server) {
-        return List.copyOf(CandidateAreaData.get(server).numbered());
+        return CandidateAreaData.get(server).numbered().stream().filter(Objects::nonNull).toList();
     }
 
     /**
-     * The Candidate areas on offer grouped by Run dimension, in group order ({@link #offeredDimensions}). Empty when no
-     * choice is pending.
+     * The slots on offer, numbered from 1 through the dimension groups in order ({@link #COUNT} per dimension), empty
+     * where the candidate search hasn't shown a candidate yet. Empty when no choice is pending.
+     */
+    public static List<Optional<CandidateArea>> offeredSlots(MinecraftServer server) {
+        return CandidateAreaData.get(server).numbered().stream().map(Optional::ofNullable).toList();
+    }
+
+    /**
+     * The Candidate areas shown so far grouped by Run dimension, in group order ({@link #offeredDimensions}). Empty when
+     * no choice is pending.
      */
     public static Map<ResourceKey<Level>, List<CandidateArea>> offeredByDimension(MinecraftServer server) {
         Map<ResourceKey<Level>, List<CandidateArea>> groups = new LinkedHashMap<>();
-        CandidateAreaData.get(server).groups.forEach((dimension, candidates) -> groups.put(dimension, List.copyOf(candidates)));
+        CandidateAreaData.get(server).groups.forEach((dimension, candidates) ->
+                groups.put(dimension, candidates.stream().filter(Objects::nonNull).toList()));
         return Collections.unmodifiableMap(groups);
     }
 
-    /** Whether the world is between a Prestige and the choice of its next Run area. */
+    /** {@link #offeredSlots} grouped by Run dimension, in group order: the rows of the selection screen. */
+    public static Map<ResourceKey<Level>, List<Optional<CandidateArea>>> offeredSlotsByDimension(MinecraftServer server) {
+        Map<ResourceKey<Level>, List<Optional<CandidateArea>>> groups = new LinkedHashMap<>();
+        CandidateAreaData.get(server).groups.forEach((dimension, candidates) ->
+                groups.put(dimension, candidates.stream().map(Optional::ofNullable).toList()));
+        return Collections.unmodifiableMap(groups);
+    }
+
+    /**
+     * The candidates a cancel parked, all that the search had found, grouped by dimension, empty where a slot is
+     * unfilled; empty when nothing is parked. For tests and the server console.
+     */
+    public static Map<ResourceKey<Level>, List<Optional<CandidateArea>>> parkedByDimension(MinecraftServer server) {
+        Map<ResourceKey<Level>, List<Optional<CandidateArea>>> groups = new LinkedHashMap<>();
+        CandidateAreaData.get(server).parked.forEach((dimension, candidates) ->
+                groups.put(dimension, candidates.stream().map(Optional::ofNullable).toList()));
+        return Collections.unmodifiableMap(groups);
+    }
+
+    /**
+     * Whether the world is between a Prestige and the choice of its next Run area: from the start of the candidate
+     * search, before any candidate is shown, until the choice or a cancel.
+     */
     public static boolean isOffered(MinecraftServer server) {
         return !CandidateAreaData.get(server).groups.isEmpty();
     }
 
     /**
-     * Withdraws any candidates on offer, and any parked by a cancel, as if none had been: no Run starts and players are
-     * released. For a choice ({@link #take}) and GameTests, which share one persistent world and must not leave it
-     * mid-choice.
+     * Withdraws any candidates on offer, and any parked by a cancel, as if none had been, and stops any candidate
+     * search: no Run starts and players are released. For a choice ({@link #take}) and GameTests, which share one
+     * persistent world and must not leave it mid-choice.
      */
     public static void withdraw(MinecraftServer server) {
+        CandidateSearch.drop();
         CandidateAreaData data = CandidateAreaData.get(server);
         data.groups.clear();
         data.parked.clear();
+        data.searching.clear();
+        data.searchMillis = 0;
         data.setDirty();
         ChoosingFreeze.release();
     }
 
     /**
-     * Withdraws the candidates on offer for a cancelled Prestige ({@link Prestige#cancel}) but keeps them, so the next
-     * Prestige in the same Run offers the same areas again ({@link #offerParkedOrFresh}). Players are released.
+     * Withdraws the candidates on offer for a cancelled Prestige ({@link Prestige#cancel}) but keeps them, with
+     * everything the search has found so far, so the next Prestige in the same Run offers the same areas again ({@link
+     * #offerParkedOrFresh}). The search goes on in the background ({@link CandidateSearch#park}). Players are released.
      */
     static void park(MinecraftServer server) {
-        CandidateAreaData data = CandidateAreaData.get(server);
-        data.parked.clear();
-        data.parked.putAll(data.groups);
-        data.parkedRun = RunAreas.runNumber(server);
-        data.groups.clear();
-        data.setDirty();
+        CandidateSearch.park(server);
         ChoosingFreeze.release();
     }
 
     /**
-     * Offers the candidates a cancel parked, if they were offered in the current Run for the dimensions a Prestige offers
-     * now (no gate opened since), with their new-ore and undiscovered-block marks read again from the world's Knowledge
-     * as it stands now; otherwise picks fresh ones ({@link #offerFresh}).
+     * Offers the candidates a cancel parked, if they were offered in the current Run, with their new-ore and
+     * undiscovered-block marks read again from the world's Knowledge as it stands now, and searches on for any slot
+     * still unfilled and any dimension whose gate opened since ({@link CandidateSearch#resumeParked}); otherwise
+     * starts a fresh search ({@link #offerFresh}).
      */
     static void offerParkedOrFresh(MinecraftServer server) {
-        CandidateAreaData data = CandidateAreaData.get(server);
-        if (data.parked.isEmpty() || data.parkedRun != RunAreas.runNumber(server)
-                || !List.copyOf(data.parked.keySet()).equals(offeredDimensions(server))) {
-            offerFresh(server);
-            return;
-        }
-        data.groups.clear();
-        data.parked.forEach((dimension, candidates) -> {
-            NewOres newOres = NewOres.of(RunAreas.level(server, dimension));
-            data.groups.put(dimension, candidates.stream()
-                    .map(c -> new CandidateArea(c.area(), NewBlocks.mark(server, newOres.mark(c.preview())))).toList());
-        });
-        data.parked.clear();
-        data.setDirty();
+        if (!CandidateSearch.resumeParked(server)) offerFresh(server);
     }
 
     /** The Run dimensions a Prestige offers Candidate areas in now, in order ({@link DimensionGates#offersRuns}). */
@@ -169,102 +183,13 @@ public final class CandidateAreas {
     }
 
     /**
-     * Picks {@link #COUNT} fresh Candidate areas in each Run dimension a Prestige offers ({@link #offeredDimensions}: the
-     * Overworld, and the Nether once its gate is open), reads their previews from their generated chunks, marks what
-     * each offers that's new ({@link NewOres}) and its undiscovered blocks ({@link NewBlocks}) and offers them,
-     * replacing any on offer (a re-roll). Players stay held where they are.
-     *
-     * <p>Biased towards something new (#79): within each dimension at most one candidate may offer nothing new. While
-     * more do, every one of them after the first is replaced by a freshly picked area, until the rule holds or
-     * {@link #MAX_EXTRA_AREAS} more areas have been tried; then the best set found is offered. A new ore or an
-     * undiscovered block counts as something new. Waived when no ore of the dimension is new anywhere ({@link
-     * NewOres#anyLeft}) and none of the first areas has an undiscovered block (then there is likely none left to find).
-     *
-     * <p>Biased towards a Nether fortress (ADR-0008, the End's gate needs Blaze Powder): while the world's Knowledge
-     * lacks Blaze Powder, one Nether candidate without a fortress (one offering nothing new if there is one) is
-     * replaced, within the same {@link #MAX_EXTRA_AREAS}, by an area placed on a located fortress start ({@link
-     * RunAreas#nearStructure}), until a candidate's preview lists a fortress.
-     *
-     * <p>Every area is picked with one random forked at the start ({@link #pickingRandom}), the Overworld's first, far
-     * from every area already tried, so generating chunks can't change which areas are picked.
+     * Starts a fresh candidate search ({@link CandidateSearch}) for {@link #COUNT} Candidate areas in each Run
+     * dimension a Prestige offers ({@link #offeredDimensions}: the Overworld, and the Nether once its gate is open),
+     * replacing any on offer (a re-roll) and any parked. The choice is pending from now: players are held, and the
+     * candidates are shown as the search finds them.
      */
     static void offerFresh(MinecraftServer server) {
-        long start = System.nanoTime();
-        RandomSource random = pickingRandom(server.overworld());
-        Map<ResourceKey<Level>, List<CandidateArea>> offered = new LinkedHashMap<>();
-        for (ResourceKey<Level> dimension : offeredDimensions(server)) {
-            offered.put(dimension, offerFresh(server, RunAreas.level(server, dimension), random));
-        }
-        CandidateAreaData data = CandidateAreaData.get(server);
-        data.groups.clear();
-        data.parked.clear();
-        data.groups.putAll(offered);
-        data.setDirty();
-        McIncrementalPrestige.LOGGER.info("Candidate areas: offered in {} in {} ms", offered.keySet(),
-                (System.nanoTime() - start) / 1_000_000);
-    }
-
-    /** {@link #offerFresh(MinecraftServer)} in one dimension. */
-    private static List<CandidateArea> offerFresh(MinecraftServer server, ServerLevel level, RandomSource random) {
-        long start = System.nanoTime();
-        ResourceKey<Level> dimension = level.dimension();
-        NewOres newOres = NewOres.of(level);
-        List<RunArea> tried = new ArrayList<>(RunAreas.candidates(server, dimension, COUNT, random, List.of()));
-        List<CandidateArea> candidates = new ArrayList<>();
-        for (RunArea area : tried) candidates.add(preview(level, area, newOres));
-        boolean biased = newOres.anyLeft()
-                || candidates.stream().anyMatch(c -> !c.preview().newBlocks().isEmpty());
-        Optional<HolderSet<Structure>> fortress = fortressBias(server, level);
-        while (true) {
-            List<Integer> replace = biased ? surplusNothingNew(candidates) : new ArrayList<>();
-            boolean seekFortress = fortress.isPresent() && candidates.stream().noneMatch(CandidateAreas::hasFortress);
-            int budget = COUNT + MAX_EXTRA_AREAS - tried.size();
-            if (budget <= 0 || replace.isEmpty() && !seekFortress) break;
-            if (seekFortress) {
-                Optional<RunArea> near = RunAreas.nearStructure(server, dimension, random, tried, fortress.get());
-                if (near.isPresent()) {
-                    // In place of a surplus candidate offering nothing new if there is one, so both rules gain.
-                    int slot = replace.isEmpty() ? lastNothingNewOrLast(candidates) : replace.removeFirst();
-                    tried.add(near.get());
-                    candidates.set(slot, preview(level, near.get(), newOres));
-                    budget--;
-                } else {
-                    McIncrementalPrestige.LOGGER.warn("Candidate areas: no free area with a {} found in {}",
-                            FORTRESS.location(), dimension.location());
-                    fortress = Optional.empty();
-                }
-            }
-            int extra = Math.min(replace.size(), budget);
-            if (extra <= 0) continue;
-            List<RunArea> more = RunAreas.candidates(server, dimension, extra, random, tried);
-            tried.addAll(more);
-            for (int i = 0; i < extra; i++) candidates.set(replace.get(i), preview(level, more.get(i), newOres));
-        }
-        McIncrementalPrestige.LOGGER.info("Candidate areas in {}: generated and previewed {} areas in {} ms ({} offering something new)",
-                dimension.location(), tried.size(), (System.nanoTime() - start) / 1_000_000,
-                candidates.stream().filter(c -> c.preview().offersSomethingNew()).count());
-        return List.copyOf(candidates);
-    }
-
-    /** The Nether fortress structure. */
-    private static final ResourceKey<Structure> FORTRESS = BuiltinStructures.FORTRESS;
-
-    /** The fortress to seek in {@code level}: in the Nether, while Knowledge lacks Blaze Powder; otherwise none. */
-    private static Optional<HolderSet<Structure>> fortressBias(MinecraftServer server, ServerLevel level) {
-        if (!level.dimension().equals(Level.NETHER) || WorldEmc.knows(server, new ItemStack(Items.BLAZE_POWDER))) {
-            return Optional.empty();
-        }
-        return level.registryAccess().registryOrThrow(Registries.STRUCTURE).getHolder(FORTRESS).map(HolderSet::direct);
-    }
-
-    private static boolean hasFortress(CandidateArea candidate) {
-        return candidate.preview().structures().contains(FORTRESS.location());
-    }
-
-    /** The last candidate offering nothing new, or the last candidate if they all offer something. */
-    private static int lastNothingNewOrLast(List<CandidateArea> candidates) {
-        for (int i = candidates.size() - 1; i >= 0; i--) if (!candidates.get(i).preview().offersSomethingNew()) return i;
-        return candidates.size() - 1;
+        CandidateSearch.startFresh(server);
     }
 
     /**
@@ -275,22 +200,6 @@ public final class CandidateAreas {
         return RandomSource.create(level.getRandom().nextLong());
     }
 
-    private static CandidateArea preview(ServerLevel level, RunArea area, NewOres newOres) {
-        return new CandidateArea(area, NewBlocks.mark(level.getServer(), newOres.mark(CandidatePreviews.read(level, area))));
-    }
-
-    /** The positions of the candidates offering nothing new, except the first such one. */
-    private static List<Integer> surplusNothingNew(List<CandidateArea> candidates) {
-        List<Integer> surplus = new ArrayList<>();
-        boolean first = true;
-        for (int i = 0; i < candidates.size(); i++) {
-            if (candidates.get(i).preview().offersSomethingNew()) continue;
-            if (first) first = false;
-            else surplus.add(i);
-        }
-        return surplus;
-    }
-
     /**
      * Takes candidate {@code number} (from 1, through the groups in order) and ends the choice: nothing is offered any
      * more and players are released. The area carries its Run dimension. Empty, changing nothing, when no candidate has
@@ -298,7 +207,8 @@ public final class CandidateAreas {
      */
     static Optional<RunArea> take(MinecraftServer server, int number) {
         List<CandidateArea> candidates = CandidateAreaData.get(server).numbered();
-        if (number < 1 || number > candidates.size()) return Optional.empty();
+        // A slot the search hasn't shown yet can't be chosen.
+        if (number < 1 || number > candidates.size() || candidates.get(number - 1) == null) return Optional.empty();
         RunArea chosen = candidates.get(number - 1).area();
         withdraw(server);
         return Optional.of(chosen);
@@ -309,14 +219,16 @@ public final class CandidateAreas {
         MinecraftServer server = player.getServer();
         Map<ResourceKey<Level>, List<CandidateArea>> groups = offeredByDimension(server);
         if (groups.isEmpty()) return;
-        int count = groups.values().stream().mapToInt(List::size).sum();
+        int count = offeredSlots(server).size();
         player.sendSystemMessage(Component.translatable(HEADING_KEY, count));
         int n = 0;
-        for (Map.Entry<ResourceKey<Level>, List<CandidateArea>> group : groups.entrySet()) {
+        for (Map.Entry<ResourceKey<Level>, List<Optional<CandidateArea>>> group : offeredSlotsByDimension(server).entrySet()) {
             player.sendSystemMessage(Component.translatable(DIMENSION_KEY, dimensionName(group.getKey())));
-            for (CandidateArea candidate : group.getValue()) {
-                CandidatePreview preview = candidate.preview();
-                player.sendSystemMessage(Component.translatable(LINE_KEY, ++n, biomeName(preview),
+            for (Optional<CandidateArea> slot : group.getValue()) {
+                n++;
+                if (slot.isEmpty()) continue;
+                CandidatePreview preview = slot.get().preview();
+                player.sendSystemMessage(Component.translatable(LINE_KEY, n, biomeName(preview),
                         veins(preview), structures(preview), undiscovered(preview)));
             }
         }

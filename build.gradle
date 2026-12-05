@@ -84,6 +84,9 @@ neoForge {
             systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
             // A first Run would move the world border and spawn under every test; FirstRunGameTests start it explicitly.
             systemProperty 'mcincremental_prestige.firstRunOnStart', 'false'
+            // While iterating: ./gradlew runGameTestServer -PgameTestBatches='search_.*' runs only the batches whose name
+            // matches the regex (GameTestBatchFilter). Empty runs every test.
+            systemProperty 'mcincremental_prestige.gameTestBatches', providers.gradleProperty('gameTestBatches').getOrElse('')
         }
 
         data {

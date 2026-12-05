@@ -34,8 +34,8 @@ public final class PrestigeCommand {
                 .executes(context -> {
                     CommandSourceStack source = context.getSource();
                     PrestigeSummary.offerAndAnnounce(source.getServer());
-                    int offered = CandidateAreas.offered(source.getServer()).size();
-                    source.sendSuccess(() -> Component.translatable(KEY + ".success", offered), true);
+                    source.sendSuccess(() -> Component.translatable(KEY + ".success",
+                            CandidateSearch.SEARCH_BUDGET.toSeconds()), true);
                     return 1;
                 })
                 .then(Commands.literal("cancel")
