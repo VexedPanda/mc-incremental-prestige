@@ -166,6 +166,15 @@ public final class RunAreas {
         return candidates(server, dimension, count, unsuitable, server.overworld().getRandom(), List.of());
     }
 
+    /**
+     * {@link #candidates(MinecraftServer, ResourceKey, int, RandomSource, List)} keeping only the distance rules: no
+     * ocean or lava-sea check. For the candidate search once its budget is spent.
+     */
+    public static List<RunArea> plainCandidates(MinecraftServer server, ResourceKey<Level> dimension, int count,
+            RandomSource random, List<RunArea> alsoTaken) {
+        return candidates(server, dimension, count, c -> false, random, alsoTaken);
+    }
+
     /** The dimension's rule for centres to re-pick, or none. */
     private static Predicate<ChunkPos> unsuitable(ServerLevel level) {
         if (level.dimension().equals(Level.OVERWORLD)) {

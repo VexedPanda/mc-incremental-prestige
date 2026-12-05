@@ -91,6 +91,17 @@ public final class GameTests {
         }
     }
 
+    /**
+     * Sets the world's Knowledge to exactly {@code knowledge} (the test world's terrain not added, unlike {@link
+     * #withKnowledge}, so its dirt and grass blocks are undiscovered and every Candidate area offers something new) for
+     * a test spanning several ticks. @return what puts the Knowledge back as it was; run it whatever happens
+     */
+    public static Runnable replaceKnowledge(MinecraftServer server, Collection<ItemStack> knowledge) {
+        Set<ItemInfo> before = WorldEmc.knowledge(server);
+        setKnowledge(server, before, knowledge.stream().map(ItemInfo::fromStack).toList());
+        return () -> setKnowledge(server, WorldEmc.knowledge(server), before);
+    }
+
     private static void setKnowledge(MinecraftServer server, Set<ItemInfo> current, Collection<ItemInfo> wanted) {
         Set<ItemInfo> keep = Set.copyOf(wanted);
         for (ItemInfo info : current) if (!keep.contains(info)) WorldEmc.forget(server, info.createStack());

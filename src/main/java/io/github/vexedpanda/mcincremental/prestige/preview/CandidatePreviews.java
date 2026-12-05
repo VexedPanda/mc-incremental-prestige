@@ -51,8 +51,22 @@ public final class CandidatePreviews {
      * the area.
      */
     public static CandidatePreview read(ServerLevel level, RunArea area) {
+        List<ChunkAccess> chunks;
         try {
-            List<ChunkAccess> chunks = generate(level, area);
+            chunks = generate(level, area);
+        } catch (RuntimeException e) {
+            McIncrementalPrestige.LOGGER.error("Couldn't generate the chunks of Candidate area {}", area, e);
+            return CandidatePreview.biomeOnly(sourceBiome(level, area));
+        }
+        return read(level, area, chunks);
+    }
+
+    /**
+     * Reads the area's preview from its chunks, already generated in full ({@link AreaLoad}). Never throws, like {@link
+     * #read(ServerLevel, RunArea)}.
+     */
+    public static CandidatePreview read(ServerLevel level, RunArea area, List<ChunkAccess> chunks) {
+        try {
             List<OreVein> veins = List.of();
             List<ResourceLocation> ores = List.of();
             if (GREGTECH_LOADED) {

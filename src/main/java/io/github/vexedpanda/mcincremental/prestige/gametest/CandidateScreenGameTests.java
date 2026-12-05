@@ -8,18 +8,23 @@ import io.github.vexedpanda.mcincremental.prestige.McIncrementalPrestige;
 import io.github.vexedpanda.mcincremental.prestige.controller.CandidateArea;
 import io.github.vexedpanda.mcincremental.prestige.controller.CandidateAreas;
 import io.github.vexedpanda.mcincremental.prestige.controller.ClosedDimension;
+import io.github.vexedpanda.mcincremental.prestige.controller.SearchProgress;
 import io.github.vexedpanda.mcincremental.prestige.emc.WorldEmc;
 import io.github.vexedpanda.mcincremental.prestige.network.CancelPrestigePayload;
+import io.github.vexedpanda.mcincremental.prestige.network.CandidateFoundPayload;
 import io.github.vexedpanda.mcincremental.prestige.network.CandidatesPayload;
+import io.github.vexedpanda.mcincremental.prestige.network.SearchProgressPayload;
 import io.github.vexedpanda.mcincremental.prestige.network.ChooseCandidatePayload;
 import io.github.vexedpanda.mcincremental.prestige.preview.CandidatePreview;
 import io.github.vexedpanda.mcincremental.prestige.preview.OreVein;
 import io.github.vexedpanda.mcincremental.prestige.run.RunArea;
 import io.github.vexedpanda.mcincremental.prestige.run.RunAreas;
+import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
@@ -51,15 +56,15 @@ public class CandidateScreenGameTests {
                 List.of(id("gtceu", "gold")))); // gold marked new (#79)
         CandidateArea unreadable = new CandidateArea(new RunArea(new ChunkPos(128, 0), 2), CandidatePreview.biomeOnly(Optional.empty()));
         CandidatesPayload sent = new CandidatesPayload(List.of(
-                new CandidatesPayload.Row(Level.NETHER, List.of(fortress)),
-                new CandidatesPayload.Row(Level.OVERWORLD, List.of(magnetite, unreadable))));
+                CandidatesPayload.Row.of(Level.NETHER, List.of(fortress)),
+                CandidatesPayload.Row.of(Level.OVERWORLD, List.of(magnetite, unreadable))));
 
         CandidatesPayload received = roundTrip(helper, sent);
 
         helper.assertTrue(received.equals(sent), "The payload should decode to what was sent, " + sent + ", got " + received);
         helper.assertTrue(received.rows().stream().map(CandidatesPayload.Row::dimension).toList().equals(List.of(Level.NETHER, Level.OVERWORLD)),
                 "The rows should keep their dimensions and order, got " + received.rows());
-        helper.assertTrue(received.numbered().equals(List.of(fortress, magnetite, unreadable)),
+        helper.assertTrue(received.numbered().equals(List.of(Optional.of(fortress), Optional.of(magnetite), Optional.of(unreadable))),
                 "Candidates should be numbered through the rows in order, got " + received.numbered());
         CandidatesPayload none = roundTrip(helper, new CandidatesPayload(List.of()));
         helper.assertTrue(none.rows().isEmpty(), "An empty payload (nothing offered) should stay empty, got " + none);
@@ -75,17 +80,63 @@ public class CandidateScreenGameTests {
                 new ClosedDimension.Requirement(id("minecraft", "ender_eye"), false),
                 new ClosedDimension.Requirement(id("minecraft", "blaze_powder"), true),
                 new ClosedDimension.Requirement(id("minecraft", "ender_pearl"), false)));
-        CandidatesPayload sent = new CandidatesPayload(List.of(new CandidatesPayload.Row(Level.NETHER, List.of(fortress))),
+        CandidatesPayload sent = new CandidatesPayload(List.of(CandidatesPayload.Row.of(Level.NETHER, List.of(fortress))),
                 List.of(end));
 
         CandidatesPayload received = roundTrip(helper, sent);
 
         helper.assertTrue(received.equals(sent), "The payload should decode to what was sent, " + sent + ", got " + received);
-        helper.assertTrue(received.numbered().getFirst().area().dimension().equals(Level.NETHER),
+        helper.assertTrue(received.numbered().getFirst().orElseThrow().area().dimension().equals(Level.NETHER),
                 "A candidate should keep its Run dimension, got " + received.numbered());
         helper.assertTrue(received.closed().equals(List.of(end)),
                 "The closed End should keep its requirements, in order, with blaze powder alone known, got " + received.closed());
-        helper.assertTrue(received.numbered().equals(List.of(fortress)), "A closed dimension offers no candidate to number");
+        helper.assertTrue(received.numbered().equals(List.of(Optional.of(fortress))), "A closed dimension offers no candidate to number");
+        helper.succeed();
+    }
+
+    @GameTest(template = GameTests.EMPTY_TEMPLATE)
+    public static void theCandidatesPayloadRoundTripsMidSearchWithEmptySlotsAndProgress(GameTestHelper helper) {
+        CandidateArea plains = new CandidateArea(new RunArea(new ChunkPos(9, 3), 1), CandidatePreview.biomeOnly(Optional.of(id("minecraft", "plains"))));
+        CandidateArea wastes = new CandidateArea(new RunArea(Level.NETHER, new ChunkPos(-3, 6), 1),
+                CandidatePreview.biomeOnly(Optional.of(id("minecraft", "nether_wastes"))));
+        SearchProgress progress = new SearchProgress(true, 0.25f, List.of(
+                new SearchProgress.DimensionStatus(Level.OVERWORLD, 4, false),
+                new SearchProgress.DimensionStatus(Level.NETHER, 3, true)));
+        // Overworld slot 2 found, the Nether's slots 1 and 3 (numbers 4 and 6).
+        CandidatesPayload sent = new CandidatesPayload(List.of(
+                new CandidatesPayload.Row(Level.OVERWORLD, List.of(Optional.empty(), Optional.of(plains), Optional.empty())),
+                new CandidatesPayload.Row(Level.NETHER, List.of(Optional.of(wastes), Optional.empty(), Optional.of(wastes)))),
+                List.of(), progress);
+
+        CandidatesPayload received = roundTrip(helper, sent);
+
+        helper.assertTrue(received.equals(sent), "The payload should decode to what was sent, " + sent + ", got " + received);
+        helper.assertTrue(received.numbered().size() == 6 && received.numbered().get(1).equals(Optional.of(plains))
+                        && received.numbered().get(3).equals(Optional.of(wastes)) && received.numbered().get(4).isEmpty(),
+                "Empty slots should keep every number in place, got " + received.numbered());
+        helper.assertTrue(received.progress().equals(progress), "The progress should round-trip, got " + received.progress());
+        helper.succeed();
+    }
+
+    @GameTest(template = GameTests.EMPTY_TEMPLATE)
+    public static void theSearchProgressAndCandidateFoundPayloadsRoundTripAndFillTheirSlot(GameTestHelper helper) {
+        SearchProgress progress = new SearchProgress(true, 0.5f, List.of(new SearchProgress.DimensionStatus(Level.NETHER, 7, false)));
+        SearchProgressPayload progressReceived = roundTrip(helper, new SearchProgressPayload(progress), SearchProgressPayload.STREAM_CODEC);
+        helper.assertTrue(progressReceived.progress().equals(progress), "The progress should round-trip, got " + progressReceived);
+
+        CandidateArea found = new CandidateArea(new RunArea(Level.NETHER, new ChunkPos(12, -9), 1), new CandidatePreview(
+                Optional.of(id("minecraft", "crimson_forest")), List.of(), List.of(), List.of(id("minecraft", "fortress"))));
+        CandidateFoundPayload foundReceived = roundTrip(helper, new CandidateFoundPayload(5, found), CandidateFoundPayload.STREAM_CODEC);
+        helper.assertTrue(foundReceived.equals(new CandidateFoundPayload(5, found)), "The found candidate should round-trip, got " + foundReceived);
+
+        // Number 5 is the Nether's second slot: the screen's payload fills exactly that one.
+        CandidatesPayload screen = new CandidatesPayload(List.of(
+                new CandidatesPayload.Row(Level.OVERWORLD, List.of(Optional.empty(), Optional.empty(), Optional.empty())),
+                new CandidatesPayload.Row(Level.NETHER, List.of(Optional.empty(), Optional.empty(), Optional.empty()))));
+        CandidatesPayload filled = screen.withCandidate(foundReceived.number(), foundReceived.candidate());
+        helper.assertTrue(filled.rows().get(1).slots().get(1).equals(Optional.of(found))
+                        && filled.numbered().stream().filter(Optional::isPresent).count() == 1,
+                "Candidate 5 should fill the Nether's second slot alone, got " + filled.numbered());
         helper.succeed();
     }
 
@@ -97,7 +148,7 @@ public class CandidateScreenGameTests {
             try {
                 int runs = RunAreas.runNumber(server);
                 PrestigeGameTests.runPrestigeCommand(helper);
-                helper.assertTrue(CandidatesPayload.offered(server).numbered().equals(CandidateAreas.offered(server)),
+                helper.assertTrue(CandidatesPayload.offered(server).numbered().equals(CandidateAreas.offeredSlots(server)),
                         "The payload should carry the candidates on offer, in their numbering");
                 RunArea second = CandidateAreas.offered(server).get(1).area();
 
@@ -165,6 +216,19 @@ public class CandidateScreenGameTests {
         try {
             CandidatesPayload.STREAM_CODEC.encode(buf, payload);
             CandidatesPayload decoded = CandidatesPayload.STREAM_CODEC.decode(buf);
+            helper.assertTrue(buf.readableBytes() == 0, "The decode should read the whole payload");
+            return decoded;
+        } finally {
+            buf.release();
+        }
+    }
+
+    /** Encodes then decodes {@code payload} with {@code codec}, as the network does. */
+    private static <T> T roundTrip(GameTestHelper helper, T payload, StreamCodec<ByteBuf, T> codec) {
+        RegistryFriendlyByteBuf buf = new RegistryFriendlyByteBuf(Unpooled.buffer(), helper.getLevel().registryAccess());
+        try {
+            codec.encode(buf, payload);
+            T decoded = codec.decode(buf);
             helper.assertTrue(buf.readableBytes() == 0, "The decode should read the whole payload");
             return decoded;
         } finally {

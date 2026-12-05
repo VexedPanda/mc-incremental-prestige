@@ -2,11 +2,13 @@ package io.github.vexedpanda.mcincremental.prestige.client;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 import io.github.vexedpanda.mcincremental.prestige.McIncrementalPrestige;
 import io.github.vexedpanda.mcincremental.prestige.controller.CandidateArea;
 import io.github.vexedpanda.mcincremental.prestige.controller.CandidateAreas;
 import io.github.vexedpanda.mcincremental.prestige.controller.ClosedDimension;
+import io.github.vexedpanda.mcincremental.prestige.controller.SearchProgress;
 import io.github.vexedpanda.mcincremental.prestige.network.CancelPrestigePayload;
 import io.github.vexedpanda.mcincremental.prestige.network.CandidatesPayload;
 import io.github.vexedpanda.mcincremental.prestige.network.ChooseCandidatePayload;
@@ -26,8 +28,10 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.FormattedCharSequence;
+import net.minecraft.world.level.Level;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 /**
@@ -35,8 +39,10 @@ import net.neoforged.neoforge.network.PacketDistributor;
  * undiscovered natural blocks, GT ore veins (ores new to the world marked, #79) and structures. Clicking a card sends {@link ChooseCandidatePayload}, and the Cancel button {@link
  * CancelPrestigePayload}. Run dimensions whose gate is closed are greyed-out rows listing their gate's items, each
  * marked ✔ or ✘. The server decides whether it counts and closes every screen once a choice is made or the
- * Prestige is cancelled. Holds no game logic: everything shown comes from the {@link
- * CandidatesPayload}. Doesn't pause the game, so the integrated server keeps handling the choice.
+ * Prestige is cancelled. While the candidate search runs, a progress bar shows the share of its budget used, each
+ * row's label what the search is doing in that dimension, and slots not found yet are placeholders, filled as {@link
+ * io.github.vexedpanda.mcincremental.prestige.network.CandidateFoundPayload}s arrive (numbers never move). Holds no
+ * game logic: everything shown comes from the {@link CandidatesPayload}. Doesn't pause the game, so the integrated server keeps handling the choice.
  */
 public class CandidateScreen extends Screen {
     private static final String KEY = McIncrementalPrestige.MODID + ".screen.";
@@ -47,11 +53,14 @@ public class CandidateScreen extends Screen {
     private static final int TOP = 44;
     private static final int ROW_LABEL_HEIGHT = 12;
     private static final int BOTTOM = 32;
+    /** The search's progress bar, between the hint and the rows. */
+    private static final int PROGRESS_Y = 37;
+    private static final int PROGRESS_WIDTH = 200;
 
     /** Height of a closed dimension's row: its label and its gate's items. */
     private static final int CLOSED_ROW_HEIGHT = 2 * ROW_LABEL_HEIGHT + 2;
 
-    private final CandidatesPayload payload;
+    private CandidatesPayload payload;
     /** Each row's dimension label and the y it is drawn at, laid out by {@link #init}. */
     private final List<RowLabel> rowLabels = new ArrayList<>();
 
@@ -62,10 +71,16 @@ public class CandidateScreen extends Screen {
         this.payload = payload;
     }
 
+    /** Shows {@code payload} instead: a candidate found, the search's progress, or new rows. */
+    public void update(CandidatesPayload payload) {
+        this.payload = payload;
+        if (minecraft != null) rebuildWidgets();
+    }
+
     @Override
     protected void init() {
         List<CandidatesPayload.Row> rows = payload.rows();
-        int columns = rows.stream().mapToInt(row -> row.candidates().size()).max().orElse(1);
+        int columns = rows.stream().mapToInt(row -> row.slots().size()).max().orElse(1);
         int cardWidth = Math.max(60, Math.min(MAX_CARD_WIDTH, (width - 2 * GUTTER - (columns - 1) * GAP) / columns));
         int closedHeight = payload.closed().size() * CLOSED_ROW_HEIGHT;
         int rowHeight = Math.max(40, (height - TOP - BOTTOM - closedHeight) / Math.max(1, rows.size()));
@@ -73,12 +88,16 @@ public class CandidateScreen extends Screen {
         int number = 0;
         int y = TOP;
         rowLabels.clear();
+        placeholders.clear();
         for (CandidatesPayload.Row row : rows) {
-            rowLabels.add(new RowLabel(dimensionName(row.dimension().location()), y + 2, 0xFFFFA0));
-            int rowWidth = row.candidates().size() * cardWidth + (row.candidates().size() - 1) * GAP;
+            rowLabels.add(new RowLabel(rowLabel(row.dimension()), y + 2, 0xFFFFA0));
+            int rowWidth = row.slots().size() * cardWidth + (row.slots().size() - 1) * GAP;
             int x = (width - rowWidth) / 2;
-            for (CandidateArea candidate : row.candidates()) {
-                addRenderableWidget(new Card(++number, candidate, x, y + ROW_LABEL_HEIGHT, cardWidth, cardHeight));
+            for (Optional<CandidateArea> slot : row.slots()) {
+                ++number;
+                // A slot not found yet: a placeholder, which can't be chosen.
+                if (slot.isPresent()) addRenderableWidget(new Card(number, slot.get(), x, y + ROW_LABEL_HEIGHT, cardWidth, cardHeight));
+                else placeholders.add(new Placeholder(number, x, y + ROW_LABEL_HEIGHT, cardWidth, cardHeight));
                 x += cardWidth + GAP;
             }
             y += ROW_LABEL_HEIGHT + cardHeight + GAP;
@@ -102,8 +121,39 @@ public class CandidateScreen extends Screen {
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         super.render(graphics, mouseX, mouseY, partialTick);
         graphics.drawCenteredString(font, title, width / 2, 12, 0xFFFFFF);
-        graphics.drawCenteredString(font, Component.translatable(KEY + "hint"), width / 2, 26, 0xA0A0A0);
+        SearchProgress progress = payload.progress();
+        graphics.drawCenteredString(font, Component.translatable(KEY + (progress.searching() ? "hint.searching" : "hint")),
+                width / 2, 26, 0xA0A0A0);
+        if (progress.searching()) {
+            // The search's budget, filling up.
+            int left = width / 2 - PROGRESS_WIDTH / 2;
+            graphics.fill(left, PROGRESS_Y, left + PROGRESS_WIDTH, PROGRESS_Y + 3, 0xFF404040);
+            graphics.fill(left, PROGRESS_Y, left + Math.round(PROGRESS_WIDTH * progress.budgetUsed()), PROGRESS_Y + 3, 0xFF60C060);
+        }
         for (RowLabel label : rowLabels) graphics.drawCenteredString(font, label.name(), width / 2, label.y(), label.colour());
+        for (Placeholder placeholder : placeholders) render(graphics, placeholder);
+    }
+
+    /** A row's label: its dimension, and while the search runs, what it is doing there ("checking area 5..."). */
+    private Component rowLabel(ResourceKey<Level> dimension) {
+        Component name = dimensionName(dimension.location());
+        if (!payload.progress().searching()) return name;
+        return payload.progress().dimensions().stream().filter(status -> status.dimension().equals(dimension)).findFirst()
+                .<Component>map(status -> status.done() ? Component.translatable(KEY + "status.done", name)
+                        : Component.translatable(KEY + "status.checking", name, status.previewed() + 1))
+                .orElse(name);
+    }
+
+    /** Where a slot the search hasn't filled yet is drawn. */
+    private record Placeholder(int number, int x, int y, int width, int height) {}
+
+    private final List<Placeholder> placeholders = new ArrayList<>();
+
+    private void render(GuiGraphics graphics, Placeholder placeholder) {
+        graphics.fill(placeholder.x(), placeholder.y(), placeholder.x() + placeholder.width(), placeholder.y() + placeholder.height(), 0x60101018);
+        graphics.renderOutline(placeholder.x(), placeholder.y(), placeholder.width(), placeholder.height(), 0xFF404050);
+        graphics.drawString(font, Component.translatable(KEY + "searching", placeholder.number()), placeholder.x() + 4,
+                placeholder.y() + 4, 0x808080);
     }
 
     @Override

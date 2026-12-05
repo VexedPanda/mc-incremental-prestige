@@ -35,13 +35,14 @@ public final class Prestige {
     private Prestige() {}
 
     /**
-     * Starts a Prestige for the world, the first of its two steps: offers {@link CandidateAreas#COUNT} Candidate areas
-     * for the next Run, previewed from their generated chunks, holding every player still until one is chosen ({@link
-     * #choose}) or the Prestige is cancelled ({@link #cancel}). Nothing is swept, converted or credited yet: the old
-     * Run is left untouched until the choice. After a cancel in the same Run it offers the same areas again; while
-     * candidates are already offered, it re-rolls them.
+     * Starts a Prestige for the world, the first of its two steps: starts the candidate search ({@link
+     * CandidateSearch}) for {@link CandidateAreas#COUNT} Candidate areas per open Run dimension, previewed from their
+     * generated chunks, holding every player still until one is chosen ({@link #choose}) or the Prestige is cancelled
+     * ({@link #cancel}). Nothing is swept, converted or credited yet: the old Run is left untouched until the choice.
+     * After a cancel in the same Run it offers the same areas again, searching on where the background search left
+     * off; while candidates are already offered, or still being searched for, it re-rolls them.
      *
-     * @return the Candidate areas now offered
+     * @return the Candidate areas shown so far (all of them once the search has finished)
      */
     public static List<CandidateArea> offer(MinecraftServer server) {
         boolean reroll = CandidateAreas.isOffered(server);
