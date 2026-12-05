@@ -67,7 +67,7 @@ public class GregTechCandidateNewOresGameTests {
             PrestigeGameTests.withWorldRestored(helper, () -> {
                 List<Component> messages = new ArrayList<>();
                 ServerPlayer player = GameTests.joinedRecordingPlayer(helper, "harvester", messages);
-                PrestigeGameTests.runPrestigeCommand(helper); // the sweep, so the next Prestige only re-rolls
+                PrestigeGameTests.runPrestigeCommand(helper); // an offer, so the next Prestige re-rolls
                 long seed = 7901;
                 RunArea first = CandidateAreaGameTests.predictReRoll(server, seed).get(0);
                 Runnable unplace = GtTestVeins.place(helper, level, first.centre(), GTOreVeins.MAGNETITE_VEIN, "gold");

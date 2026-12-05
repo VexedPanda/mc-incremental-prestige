@@ -10,12 +10,13 @@ import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 
 /**
  * The Candidate selection screen's network channel: {@link CandidatesPayload} to the client, {@link
- * ChooseCandidatePayload} and {@link RequestCandidatesPayload} to the server. The server decides everything; the
+ * ChooseCandidatePayload}, {@link CancelPrestigePayload} and {@link RequestCandidatesPayload} to the server. The server decides everything; the
  * client only shows what it is sent and reports clicks. Server thread only, apart from registration.
  */
 @EventBusSubscriber(modid = McIncrementalPrestige.MODID, bus = EventBusSubscriber.Bus.MOD)
 public final class CandidateNetwork {
-    private static final String VERSION = "1";
+    /** "2" added {@link CancelPrestigePayload}. */
+    private static final String VERSION = "2";
 
     private CandidateNetwork() {}
 
@@ -26,6 +27,7 @@ public final class CandidateNetwork {
                 .playToClient(CandidatesPayload.TYPE, CandidatesPayload.STREAM_CODEC,
                         (payload, context) -> ClientCandidates.handle(payload))
                 .playToServer(ChooseCandidatePayload.TYPE, ChooseCandidatePayload.STREAM_CODEC, ChooseCandidatePayload::handle)
+                .playToServer(CancelPrestigePayload.TYPE, CancelPrestigePayload.STREAM_CODEC, CancelPrestigePayload::handle)
                 .playToServer(RequestCandidatesPayload.TYPE, RequestCandidatesPayload.STREAM_CODEC, RequestCandidatesPayload::handle);
     }
 

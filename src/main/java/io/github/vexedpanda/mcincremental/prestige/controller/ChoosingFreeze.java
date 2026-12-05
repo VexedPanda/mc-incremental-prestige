@@ -19,9 +19,9 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
 /**
  * While Candidate areas are offered, every player in the world is frozen in place and invulnerable: nothing should
- * happen to them in the swept-out old Run area before the Run starts. Each player is held where they were first seen
- * during the choice (at the Prestige, or where they joined), every server tick, so it needs nothing on the client and
- * covers players who join mid-choice. Server thread only.
+ * happen to them, or to the old Run area the choice will sweep, until the choice or a cancel. Each player is held where
+ * they were first seen during the choice (at the Prestige, or where they joined), every server tick, so it needs
+ * nothing on the client and covers players who join mid-choice. Server thread only.
  */
 @EventBusSubscriber(modid = McIncrementalPrestige.MODID)
 public final class ChoosingFreeze {
@@ -35,6 +35,11 @@ public final class ChoosingFreeze {
     /** Forgets every hold, so the next choice holds players where they are then. Called when a choice ends. */
     static void release() {
         HELD.clear();
+    }
+
+    /** Forgets where the player is held, so they are held where they are after the next server tick. */
+    static void forget(ServerPlayer player) {
+        HELD.remove(player.getUUID());
     }
 
     /**

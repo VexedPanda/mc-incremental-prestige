@@ -6,7 +6,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.UUID;
 
 import io.github.vexedpanda.mcincremental.prestige.McIncrementalPrestige;
 import io.github.vexedpanda.mcincremental.prestige.preview.CandidatePreview;
@@ -31,8 +30,9 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 
 /**
- * The world's choosing state between the two steps of a Prestige: after the sweep, the world offers
- * {@link #COUNT} Candidate areas per dimension, each with its preview, until one is chosen ({@link Prestige#choose}). World-global and saved with the world.
+ * The world's choosing state between the two steps of a Prestige: the world offers {@link #COUNT} Candidate areas per
+ * dimension, each with its preview, until one is chosen ({@link Prestige#choose}) or the Prestige is cancelled
+ * ({@link Prestige#cancel}). World-global and saved with the world.
  * While candidates are offered, every player is held still and unhurt ({@link ChoosingFreeze}). Server thread only.
  */
 public final class CandidateAreas {
@@ -83,13 +83,13 @@ public final class CandidateAreas {
     }
 
     /**
-     * Withdraws any candidates on offer, as if none had been: no Run starts and players are released. For GameTests,
-     * which share one persistent world and must not leave it mid-choice.
+     * Withdraws any candidates on offer, as if none had been: no Run starts and players are released. For a cancelled
+     * Prestige ({@link Prestige#cancel}), a choice ({@link #take}) and GameTests, which share one persistent world and
+     * must not leave it mid-choice.
      */
     public static void withdraw(MinecraftServer server) {
         CandidateAreaData data = CandidateAreaData.get(server);
         data.groups.clear();
-        data.converted.clear();
         data.setDirty();
         ChoosingFreeze.release();
     }
@@ -169,17 +169,6 @@ public final class CandidateAreas {
         RunArea chosen = candidates.get(number - 1).area();
         withdraw(server);
         return Optional.of(chosen);
-    }
-
-    /** Whether the pending Prestige has converted this player's ender chest (their inventory is kept). */
-    static boolean isConverted(MinecraftServer server, UUID player) {
-        return CandidateAreaData.get(server).converted.contains(player);
-    }
-
-    /** Records that the pending Prestige has converted this player's ender chest. */
-    static void markConverted(MinecraftServer server, UUID player) {
-        CandidateAreaData data = CandidateAreaData.get(server);
-        if (data.converted.add(player)) data.setDirty();
     }
 
     /** Lists the candidates on offer in the player's chat, by dimension, with their previews and the command that chooses one. */

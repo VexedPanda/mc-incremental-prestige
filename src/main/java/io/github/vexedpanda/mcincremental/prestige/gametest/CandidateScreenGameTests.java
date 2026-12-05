@@ -1,11 +1,14 @@
 package io.github.vexedpanda.mcincremental.prestige.gametest;
 
+import java.math.BigInteger;
 import java.util.List;
 import java.util.Optional;
 
 import io.github.vexedpanda.mcincremental.prestige.McIncrementalPrestige;
 import io.github.vexedpanda.mcincremental.prestige.controller.CandidateArea;
 import io.github.vexedpanda.mcincremental.prestige.controller.CandidateAreas;
+import io.github.vexedpanda.mcincremental.prestige.emc.WorldEmc;
+import io.github.vexedpanda.mcincremental.prestige.network.CancelPrestigePayload;
 import io.github.vexedpanda.mcincremental.prestige.network.CandidatesPayload;
 import io.github.vexedpanda.mcincremental.prestige.network.ChooseCandidatePayload;
 import io.github.vexedpanda.mcincremental.prestige.preview.CandidatePreview;
@@ -28,7 +31,8 @@ import net.neoforged.neoforge.network.handling.ServerPayloadContext;
 /**
  * The Candidate selection screen's network side (#78). The screen itself holds no game logic and has no automated
  * test (see the pack README's "What to try"); these check what it relies on: the candidates payload survives the
- * wire with its dimension rows intact, and a choice sent from the screen starts the Run like {@code /prestige choose}.
+ * wire with its dimension rows intact, a choice sent from the screen starts the Run like {@code /prestige choose}, and
+ * a cancel sent from it withdraws the candidates like {@code /prestige cancel}.
  */
 @GameTestHolder(McIncrementalPrestige.MODID)
 @PrefixGameTestTemplate(false)
@@ -89,6 +93,46 @@ public class CandidateScreenGameTests {
             }
         });
         helper.succeed();
+    }
+
+    @GameTest(template = GameTests.EMPTY_TEMPLATE, batch = "candidate_screen_cancel", timeoutTicks = 400)
+    public static void aCancelSentFromTheScreenWithdrawsTheCandidatesLikeTheCommand(GameTestHelper helper) {
+        MinecraftServer server = helper.getLevel().getServer();
+        PrestigeGameTests.withWorldRestored(helper, () -> {
+            ServerPlayer player = GameTests.joinedPlayer(helper, "quitter");
+            try {
+                int runs = RunAreas.runNumber(server);
+                Optional<RunArea> area = RunAreas.current(server);
+                BigInteger balance = WorldEmc.balance(server);
+                PrestigeGameTests.runPrestigeCommand(helper);
+
+                receive(player, CancelPrestigePayload.INSTANCE);
+
+                helper.assertTrue(CandidateAreas.offered(server).isEmpty(), "A cancel from a screen should withdraw the candidates");
+                helper.assertTrue(RunAreas.runNumber(server) == runs && RunAreas.current(server).equals(area),
+                        "A cancel should start no Run");
+                helper.assertTrue(WorldEmc.balance(server).equals(balance), "A cancel should credit nothing");
+
+                receive(player, CancelPrestigePayload.INSTANCE);
+                receive(player, new ChooseCandidatePayload(1));
+                helper.assertTrue(RunAreas.runNumber(server) == runs, "Once cancelled, a choice from a screen should be ignored");
+            } finally {
+                player.discard();
+            }
+        });
+        helper.succeed();
+    }
+
+    /** Delivers a cancel payload from {@code player} to the server's handler, as {@link #receive(ServerPlayer, ChooseCandidatePayload)}. */
+    private static void receive(ServerPlayer player, CancelPrestigePayload payload) {
+        RegistryFriendlyByteBuf buf = new RegistryFriendlyByteBuf(Unpooled.buffer(), player.registryAccess());
+        try {
+            CancelPrestigePayload.STREAM_CODEC.encode(buf, payload);
+            CancelPrestigePayload decoded = CancelPrestigePayload.STREAM_CODEC.decode(buf);
+            CancelPrestigePayload.handle(decoded, new ServerPayloadContext(player.connection, CancelPrestigePayload.TYPE.id()));
+        } finally {
+            buf.release();
+        }
     }
 
     /** Encodes then decodes {@code payload} with its stream codec, as the network does. */

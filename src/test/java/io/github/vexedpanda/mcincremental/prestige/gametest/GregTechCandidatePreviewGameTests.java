@@ -37,7 +37,7 @@ public class GregTechCandidatePreviewGameTests {
         PrestigeGameTests.withWorldRestored(helper, () -> {
             List<Component> messages = new ArrayList<>();
             ServerPlayer player = GameTests.joinedRecordingPlayer(helper, "prospector", messages);
-            PrestigeGameTests.runPrestigeCommand(helper); // the sweep, so the next Prestige only re-rolls
+            PrestigeGameTests.runPrestigeCommand(helper); // an offer, so the next Prestige re-rolls
             long seed = 7777;
             List<RunArea> predicted = CandidateAreaGameTests.predictReRoll(server, seed);
             ServerLevel level = server.overworld();

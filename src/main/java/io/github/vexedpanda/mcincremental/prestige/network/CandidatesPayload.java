@@ -18,8 +18,9 @@ import net.minecraft.world.level.Level;
 
 /**
  * Server to client: the Candidate areas on offer, one row per dimension in the server's numbering order, for the
- * Candidate selection screen. Sent when candidates are offered or re-rolled, when a player joins mid-choice and when a
- * player's screen asks again ({@link RequestCandidatesPayload}). No rows means nothing is offered: the screen closes.
+ * Candidate selection screen. Sent when candidates are offered or re-rolled, when a player joins mid-choice, when a
+ * player's screen asks again ({@link RequestCandidatesPayload}) and, with no rows, at the choice or a cancel. No rows
+ * means nothing is offered: the screen closes.
  */
 public record CandidatesPayload(List<Row> rows) implements CustomPacketPayload {
     /** One dimension's candidates, in order. */

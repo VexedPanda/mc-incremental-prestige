@@ -11,6 +11,7 @@ import io.github.vexedpanda.mcincremental.prestige.controller.PrestigeItem;
 import io.github.vexedpanda.mcincremental.prestige.controller.PrestigeItems;
 import io.github.vexedpanda.mcincremental.prestige.emc.WorldEmc;
 import moze_intel.projecte.api.ItemInfo;
+import moze_intel.projecte.api.proxy.IEMCProxy;
 import io.github.vexedpanda.mcincremental.prestige.run.RunArea;
 import io.github.vexedpanda.mcincremental.prestige.run.RunAreas;
 import net.minecraft.gametest.framework.GameTestAssertException;
@@ -327,7 +328,12 @@ public class PrestigeGameTests {
             ServerPlayer a = GameTests.joinedRecordingPlayer(helper, "a", aMessages);
             ServerPlayer b = GameTests.joinedRecordingPlayer(helper, "b", bMessages);
 
-            runPrestigeAndChoose(helper);
+            runPrestigeCommand(helper);
+            for (List<Component> messages : List.of(aMessages, bMessages)) {
+                helper.assertTrue(args(messages, SUMMARY_KEY) == null,
+                        "Nothing is swept at the offer, so no summary should be sent yet, got " + messages);
+            }
+            helper.assertTrue(CandidateAreaGameTests.choose(helper, 1) == 1, "Choosing candidate 1 should start a Run");
 
             BigInteger after = WorldEmc.balance(server);
             // The gain is whatever the Prestige sweep credited.
@@ -342,6 +348,51 @@ public class PrestigeGameTests {
             b.discard();
         });
         helper.succeed();
+    }
+
+    @GameTest(template = GameTests.EMPTY_TEMPLATE, batch = "prestige_sweep_on_choice", timeoutTicks = 400)
+    public static void nothingIsSweptConvertedOrCreditedUntilACandidateIsChosen(GameTestHelper helper) {
+        GameTests.rebuildEmcMap(helper);
+        MinecraftServer server = helper.getLevel().getServer();
+        helper.startSequence()
+                .thenWaitUntil(() -> GameTests.assertEmcMapBuilt(helper))
+                .thenExecute(() -> withWorldRestored(helper, () -> {
+                    List<Component> messages = new ArrayList<>();
+                    ServerPlayer player = GameTests.joinedRecordingPlayer(helper, "patient", messages);
+                    try {
+                        RunArea area = PrestigeSweepGameTests.startRun(helper);
+                        ServerLevel level = server.overworld();
+                        BlockPos pos = PrestigeSweepGameTests.surface(helper, area).east(2);
+                        PrestigeSweepGameTests.learn(helper, Items.DIAMOND_BLOCK, Items.GOLD_INGOT);
+                        level.setBlockAndUpdate(pos, Blocks.DIAMOND_BLOCK.defaultBlockState());
+                        player.getEnderChestInventory().setItem(0, new ItemStack(Items.GOLD_INGOT, 3));
+                        BigInteger before = WorldEmc.balance(server);
+                        messages.clear();
+
+                        runPrestigeCommand(helper);
+
+                        helper.assertTrue(CandidateAreas.offered(server).size() == 3, "The Prestige should offer 3 candidates");
+                        helper.assertTrue(level.getBlockState(pos).is(Blocks.DIAMOND_BLOCK),
+                                "Nothing should be swept before the choice, found " + level.getBlockState(pos));
+                        helper.assertTrue(player.getEnderChestInventory().countItem(Items.GOLD_INGOT) == 3,
+                                "The ender chest should not be converted before the choice");
+                        helper.assertTrue(WorldEmc.balance(server).equals(before),
+                                "Nothing should be credited before the choice: " + before + ", got " + WorldEmc.balance(server));
+                        helper.assertTrue(args(messages, SUMMARY_KEY) == null, "No summary before the choice, got " + messages);
+
+                        helper.assertTrue(CandidateAreaGameTests.choose(helper, 1) == 1, "Choosing candidate 1 should start a Run");
+
+                        helper.assertTrue(level.getBlockState(pos).isAir(),
+                                "The choice should sweep the diamond block, found " + level.getBlockState(pos));
+                        helper.assertTrue(player.getEnderChestInventory().isEmpty(), "The choice should convert the ender chest");
+                        long gold = 3 * IEMCProxy.INSTANCE.getValue(Items.GOLD_INGOT);
+                        PrestigeSweepGameTests.assertCredited(helper, before, PrestigeSweepGameTests.diamondBlockEmc(helper) + gold);
+                        helper.assertTrue(args(messages, SUMMARY_KEY) != null, "The summary should be sent at the choice, got " + messages);
+                    } finally {
+                        player.discard();
+                    }
+                }))
+                .thenSucceed();
     }
 
     /** Main inventory, armour and offhand hold exactly one Transmutation Tablet: a Prestige never adds a duplicate. */
@@ -382,13 +433,13 @@ public class PrestigeGameTests {
         return out;
     }
 
-    /** Runs {@code /prestige} as the server console: sweeps and offers Candidate areas, or re-rolls them. */
+    /** Runs {@code /prestige} as the server console: offers Candidate areas (sweeping nothing), or re-rolls them. */
     static void runPrestigeCommand(GameTestHelper helper) {
         MinecraftServer server = helper.getLevel().getServer();
         server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "prestige");
     }
 
-    /** A whole Prestige: {@code /prestige}, then {@code /prestige choose 1}, so a new Run starts. */
+    /** A whole Prestige: {@code /prestige}, then {@code /prestige choose 1}, which sweeps and starts a new Run. */
     static void runPrestigeAndChoose(GameTestHelper helper) {
         runPrestigeCommand(helper);
         helper.assertTrue(CandidateAreaGameTests.choose(helper, 1) == 1, "Choosing candidate 1 should start a Run");
@@ -411,7 +462,7 @@ public class PrestigeGameTests {
      * Saves the world border and world spawn, for a test that Prestiges across several steps; run the result whatever
      * happens. {@link #withWorldRestored} does this for one step. Candidate areas left offered (by this test, or by
      * an earlier run's test that failed mid-choice) are withdrawn now and again on restore, so a {@code /prestige}
-     * sweeps instead of re-rolling.
+     * offers fresh candidates instead of re-rolling.
      */
     static Runnable saveWorld(GameTestHelper helper) {
         MinecraftServer server = helper.getLevel().getServer();

@@ -13,7 +13,7 @@ Pack `GLOSSARY.md`: **Discovery**; decision: pack ADR-0009; ticket VexedPanda/Mc
 
 - **Inventory gains**, immediately: picking up an item entity (`ItemEntityPickupEvent.Post`), taking a crafting result (`PlayerEvent.ItemCraftedEvent`), taking a furnace result (`PlayerEvent.ItemSmeltedEvent`) and trading with a villager or wandering trader (`TradeWithVillagerEvent`).
 - **EMC intake**: everything it converts ([`emc-intake.md`](emc-intake.md)).
-- **Periodic scan**, every 30 s (`Discovery.SCAN_INTERVAL_TICKS`, a constant), and once more at each Prestige, just before the sweep (`Prestige.run`), so machine outputs and pickups since the last scan are known in time to be credited:
+- **Periodic scan**, every 30 s (`Discovery.SCAN_INTERVAL_TICKS`, a constant), and once more at each Prestige, at the choice, just before the sweep (`Prestige.choose`), so machine outputs and pickups since the last scan are known in time to be credited:
   - every online player's inventory, however the items got there (commands, containers, anything without an event);
   - the item and fluid handlers of every block entity in the current Run area (`run.RunAreas.current`).
 - **Not the Prestige sweep.** The sweep (and the ender chest conversion at a Prestige) takes only what the world's Knowledge already holds ([`prestige-sweep.md`](prestige-sweep.md)), so it discovers nothing: an unknown block, item, fluid or entity is left where it is. `EmcCredit.creditTo` still discovers what it credits, which matters only for `MissedPrestige`'s unfiltered ender chest conversion of a returning player.

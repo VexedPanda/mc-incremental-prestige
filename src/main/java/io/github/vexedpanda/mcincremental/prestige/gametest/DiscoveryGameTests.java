@@ -154,7 +154,7 @@ public class DiscoveryGameTests {
                     level.setBlockAndUpdate(origin, Blocks.CHEST.defaultBlockState());
                     ((Container) level.getBlockEntity(origin)).setItem(0, scanned.copyWithCount(2));
                     try {
-                        PrestigeGameTests.runPrestigeCommand(helper);
+                        PrestigeGameTests.runPrestigeAndChoose(helper);
 
                         for (ItemStack stack : unknown) {
                             helper.assertFalse(WorldEmc.knows(server, stack), "The sweep should not discover " + stack);

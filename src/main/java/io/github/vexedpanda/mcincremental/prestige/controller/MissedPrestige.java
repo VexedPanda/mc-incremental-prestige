@@ -26,7 +26,8 @@ import net.neoforged.neoforge.registries.NeoForgeRegistries;
  * A Prestige only reaches the players online. Every player remembers the last Run they took part in; one who joins
  * having missed a Prestige catches up as if they had been there: their ender chest is credited to the world's EMC
  * balance at full value and emptied, they keep their inventory (uncredited), are topped up with any starting items
- * they lack and are moved into the current Run area. Server thread only.
+ * they lack and are moved into the current Run area. A Prestige counts as missed once its choice has started the next
+ * Run; one only offered (or cancelled) is not. Server thread only.
  */
 @EventBusSubscriber(modid = McIncrementalPrestige.MODID)
 public final class MissedPrestige {
@@ -52,8 +53,9 @@ public final class MissedPrestige {
     }
 
     /**
-     * On join, before the starting-items top-up: a player who missed a Prestige catches up; a player joining for the first time joins the current Run as they are. While Candidate areas are
-     * offered, see {@link #joinMidChoice}.
+     * On join, before the starting-items top-up: a player who missed a Prestige catches up; a player joining for the
+     * first time joins the current Run as they are. While Candidate areas are offered, they are then also shown the
+     * candidates ({@link #showCandidates}).
      */
     @SubscribeEvent(priority = EventPriority.HIGH)
     static void onPlayerJoin(EntityJoinLevelEvent event) {
@@ -62,38 +64,21 @@ public final class MissedPrestige {
         var server = player.getServer();
         RunArea area = RunAreas.current(server).orElse(null);
         if (area == null) return;
-        if (CandidateAreas.isOffered(server)) {
-            joinMidChoice(player);
-            return;
-        }
         if (player.hasData(LAST_RUN) && player.getData(LAST_RUN) < RunAreas.runNumber(server)) {
             catchUp(player, area);
         }
         joinCurrentRun(player);
+        if (CandidateAreas.isOffered(server)) showCandidates(player);
     }
 
     /**
-     * A player joining while Candidate areas are offered: one whose ender chest the pending Prestige hasn't converted
-     * yet has it credited and emptied now, as at the sweep; their inventory is kept (a first-time player joins as they
-     * are). They are then shown the candidates (in chat and on the Candidate selection screen) and held still like
-     * everyone else ({@link ChoosingFreeze}) until the choice moves them to the new Run area, where they are topped up
-     * with the starting items.
+     * A player joining while Candidate areas are offered (already caught up on any earlier Prestige they missed) is
+     * shown the candidates, in chat and on the Candidate selection screen, and held still like everyone else ({@link
+     * ChoosingFreeze}). Nothing of theirs is converted yet: the choice converts their ender chest with everyone
+     * else's, if they are still online then (otherwise they catch up on their next join), and moves them.
      */
-    private static void joinMidChoice(ServerPlayer player) {
+    private static void showCandidates(ServerPlayer player) {
         var server = player.getServer();
-        if (!CandidateAreas.isConverted(server, player.getUUID())) {
-            if (player.hasData(LAST_RUN)) {
-                EmcCredit credit = new EmcCredit();
-                credit.addAndClear(player.getEnderChestInventory());
-                credit.creditTo(server);
-                McIncrementalPrestige.LOGGER.info("{} missed a Prestige and joined while its Candidate areas are offered: credited {}",
-                        player.getScoreboardName(), credit);
-            } else {
-                // A first-time player: recorded in the current Run, so a rejoin after the choice catches them up.
-                joinCurrentRun(player);
-            }
-            CandidateAreas.markConverted(server, player.getUUID());
-        }
         CandidateAreas.list(player);
         // The client is still loading the level while it is added: open its screen a tick later.
         server.tell(new TickTask(server.getTickCount() + 1, () -> {
@@ -108,11 +93,15 @@ public final class MissedPrestige {
         StartingItems.topUp(player);
         if (player.level().dimension() == Level.OVERWORLD) {
             RunAreas.teleport(player, area);
+            ChoosingFreeze.forget(player);
         } else {
             // Changing dimension while the player is being added to a level is unsafe: wait a tick.
             var server = player.getServer();
             server.tell(new TickTask(server.getTickCount() + 1, () -> {
-                if (!player.isRemoved()) RunAreas.teleport(player, area);
+                if (player.isRemoved()) return;
+                RunAreas.teleport(player, area);
+                // Mid-choice, the freeze may already hold them where they joined: hold them here instead.
+                ChoosingFreeze.forget(player);
             }));
         }
         McIncrementalPrestige.LOGGER.info("{} missed a Prestige: credited {} and moved to the Run area around {}",

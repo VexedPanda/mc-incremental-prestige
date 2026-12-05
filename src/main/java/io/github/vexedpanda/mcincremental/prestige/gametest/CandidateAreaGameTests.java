@@ -12,6 +12,7 @@ import java.util.Set;
 import io.github.vexedpanda.mcincremental.prestige.McIncrementalPrestige;
 import io.github.vexedpanda.mcincremental.prestige.controller.CandidateArea;
 import io.github.vexedpanda.mcincremental.prestige.controller.CandidateAreas;
+import io.github.vexedpanda.mcincremental.prestige.controller.Prestige;
 import io.github.vexedpanda.mcincremental.prestige.emc.WorldEmc;
 import io.github.vexedpanda.mcincremental.prestige.run.RunArea;
 import io.github.vexedpanda.mcincremental.prestige.run.RunAreaConfig;
@@ -37,6 +38,7 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.border.WorldBorder;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.levelgen.structure.BuiltinStructures;
 import net.minecraft.world.level.levelgen.structure.Structure;
@@ -48,8 +50,9 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
- * A Prestige is two steps: {@code /prestige} sweeps and converts ender chests, then offers 3 Candidate areas; {@code /prestige
- * choose <n>} starts the Run in candidate n's area. Each test Prestiges, so each has its own batch.
+ * A Prestige is two steps: {@code /prestige} offers 3 Candidate areas; {@code /prestige choose <n>} sweeps the old Run
+ * area, converts ender chests and starts the Run in candidate n's area. {@code /prestige cancel} withdraws the
+ * candidates instead. Each test Prestiges, so each has its own batch.
  */
 @GameTestHolder(McIncrementalPrestige.MODID)
 @PrefixGameTestTemplate(false)
@@ -65,6 +68,7 @@ public class CandidateAreaGameTests {
                 player.getEnderChestInventory().setItem(0, new ItemStack(Items.DIAMOND, 5));
                 List<RunArea> visited = RunAreas.visited(server);
                 BlockPos before = player.blockPosition();
+                BigInteger balance = WorldEmc.balance(server);
 
                 PrestigeGameTests.runPrestigeCommand(helper);
 
@@ -73,12 +77,16 @@ public class CandidateAreaGameTests {
                 helper.assertTrue(RunAreas.visited(server).equals(visited), "No Run should start before a choice");
                 helper.assertTrue(player.blockPosition().equals(before),
                         "The player should stay where they were, " + before + ", got " + player.blockPosition());
-                helper.assertTrue(player.getEnderChestInventory().isEmpty(),
-                        "The ender chest should be converted at the Prestige, not at the choice");
+                helper.assertTrue(player.getEnderChestInventory().countItem(Items.DIAMOND) == 5,
+                        "The ender chest should be converted at the choice, not at the Prestige");
+                helper.assertTrue(WorldEmc.balance(server).equals(balance), "Nothing should be credited before the choice");
                 for (int n = 1; n <= 3; n++) {
                     helper.assertTrue(candidateLine(messages, n) != null,
                             "Candidate area " + n + " should be listed in chat, got " + messages);
                 }
+
+                choose(helper, 1);
+                helper.assertTrue(player.getEnderChestInventory().isEmpty(), "The choice should convert the ender chest");
             } finally {
                 player.discard();
             }
@@ -135,7 +143,7 @@ public class CandidateAreaGameTests {
         PrestigeGameTests.withWorldRestored(helper, () -> {
             List<Component> messages = new ArrayList<>();
             ServerPlayer player = GameTests.joinedRecordingPlayer(helper, "previewer", messages);
-            PrestigeGameTests.runPrestigeCommand(helper); // the sweep, so the next Prestige only re-rolls
+            PrestigeGameTests.runPrestigeCommand(helper); // an offer, so the next Prestige re-rolls
             long seed = 77;
             List<RunArea> predicted = predictReRoll(server, seed);
             ServerLevel level = server.overworld();
@@ -189,7 +197,7 @@ public class CandidateAreaGameTests {
                     helper.assertFalse(IEMCProxy.INSTANCE.hasValue(new ItemStack(Items.BEDROCK)), "Precondition: bedrock has no EMC");
                     List<Component> messages = new ArrayList<>();
                     ServerPlayer player = GameTests.joinedRecordingPlayer(helper, "explorer", messages);
-                    PrestigeGameTests.runPrestigeCommand(helper); // the sweep, so the next Prestige only re-rolls
+                    PrestigeGameTests.runPrestigeCommand(helper); // an offer, so the next Prestige re-rolls
                     long seed = 78;
                     List<RunArea> predicted = predictReRoll(server, seed);
                     ServerLevel level = server.overworld();
@@ -300,8 +308,9 @@ public class CandidateAreaGameTests {
                     ServerPlayer player = GameTests.joinedPlayer(helper, "reroller");
                     try {
                         List<RunArea> visited = RunAreas.visited(server);
+                        WorldEmc.learn(server, new ItemStack(Items.DIAMOND));
                         PrestigeGameTests.runPrestigeCommand(helper);
-                        // Whatever a player's ender chest holds now would be converted by a second sweep.
+                        // Converted at the choice, not by the Prestige or its re-roll.
                         player.getEnderChestInventory().setItem(0, new ItemStack(Items.DIAMOND, 2));
                         BigInteger balance = WorldEmc.balance(server);
 
@@ -310,7 +319,7 @@ public class CandidateAreaGameTests {
                         helper.assertTrue(CandidateAreas.offered(server).size() == 3,
                                 "A re-roll should offer 3 candidates, got " + CandidateAreas.offered(server));
                         helper.assertTrue(player.getEnderChestInventory().countItem(Items.DIAMOND) == 2,
-                                "A re-roll should not convert ender chests again");
+                                "A re-roll should not convert ender chests");
                         helper.assertTrue(WorldEmc.balance(server).equals(balance),
                                 "A re-roll should credit nothing: " + balance + ", got " + WorldEmc.balance(server));
                         helper.assertTrue(RunAreas.visited(server).equals(visited), "A re-roll should start no Run");
@@ -318,6 +327,7 @@ public class CandidateAreaGameTests {
                         choose(helper, 3);
                         helper.assertTrue(RunAreas.current(server).equals(Optional.of(third)),
                                 "The re-rolled candidate 3 should be chosen");
+                        helper.assertTrue(player.getEnderChestInventory().isEmpty(), "The choice should convert the ender chest");
                     } finally {
                         player.discard();
                     }
@@ -461,6 +471,79 @@ public class CandidateAreaGameTests {
         return RunAreas.candidates(server, count, CandidateAreas.pickingRandom(server.overworld()), List.of());
     }
 
+    @GameTest(template = GameTests.EMPTY_TEMPLATE, batch = "candidates_cancel", timeoutTicks = 400)
+    public static void cancellingWithdrawsTheCandidatesAndTheRunGoesOnUntilALaterPrestige(GameTestHelper helper) {
+        GameTests.rebuildEmcMap(helper);
+        MinecraftServer server = helper.getLevel().getServer();
+        Runnable[] restore = new Runnable[1];
+        List<Component> messages = new ArrayList<>();
+        ServerPlayer[] player = new ServerPlayer[1];
+        RunArea[] area = new RunArea[1];
+        BlockPos[] placed = new BlockPos[1];
+        BigInteger[] balance = new BigInteger[1];
+        Vec3[] movedTo = new Vec3[1];
+        helper.startSequence()
+                .thenWaitUntil(() -> GameTests.assertEmcMapBuilt(helper))
+                .thenExecute(() -> {
+                    restore[0] = PrestigeGameTests.saveWorld(helper);
+                    player[0] = GameTests.joinedRecordingPlayer(helper, "canceller", messages);
+                    area[0] = PrestigeSweepGameTests.startRun(helper);
+                    ServerLevel level = server.overworld();
+                    placed[0] = PrestigeSweepGameTests.surface(helper, area[0]).east(2);
+                    PrestigeSweepGameTests.learn(helper, Items.DIAMOND_BLOCK, Items.GOLD_INGOT);
+                    level.setBlockAndUpdate(placed[0], Blocks.DIAMOND_BLOCK.defaultBlockState());
+                    player[0].getEnderChestInventory().setItem(0, new ItemStack(Items.GOLD_INGOT, 3));
+                    WorldBorder border = level.getWorldBorder();
+                    double borderX = border.getCenterX(), borderZ = border.getCenterZ(), borderSize = border.getSize();
+                    List<RunArea> visited = RunAreas.visited(server);
+                    balance[0] = WorldEmc.balance(server);
+                    PrestigeGameTests.runPrestigeCommand(helper);
+                    helper.assertTrue(CandidateAreas.offered(server).size() == 3, "The Prestige should offer 3 candidates");
+                    messages.clear();
+
+                    int result = cancel(helper);
+
+                    helper.assertTrue(result == 1, "/prestige cancel should succeed while candidates are offered, got " + result);
+                    helper.assertTrue(CandidateAreas.offered(server).isEmpty(), "Cancelling should withdraw the candidates");
+                    helper.assertTrue(RunAreas.current(server).equals(Optional.of(area[0])), "The Run area should stay " + area[0]);
+                    helper.assertTrue(RunAreas.visited(server).equals(visited), "Cancelling should start no Run");
+                    helper.assertTrue(border.getCenterX() == borderX && border.getCenterZ() == borderZ && border.getSize() == borderSize,
+                            "The world border should stay on the Run area");
+                    helper.assertTrue(WorldEmc.balance(server).equals(balance[0]), "Cancelling should credit nothing");
+                    helper.assertTrue(level.getBlockState(placed[0]).is(Blocks.DIAMOND_BLOCK), "Cancelling should sweep nothing");
+                    helper.assertTrue(player[0].getEnderChestInventory().countItem(Items.GOLD_INGOT) == 3,
+                            "Cancelling should convert no ender chest");
+                    helper.assertTrue(messages.stream().anyMatch(m -> m.getContents() instanceof TranslatableContents t
+                                    && t.getKey().equals(Prestige.CANCELLED_KEY)),
+                            "Every player should be told the Prestige was cancelled, got " + messages);
+                    helper.assertTrue(cancel(helper) == 0, "With nothing offered, /prestige cancel should fail");
+                })
+                .thenIdle(2)
+                .thenExecute(() -> {
+                    Vec3 at = player[0].position();
+                    movedTo[0] = new Vec3(at.x + 1, at.y, at.z);
+                    player[0].teleportTo(movedTo[0].x, movedTo[0].y, movedTo[0].z);
+                })
+                .thenIdle(2)
+                .thenExecute(() -> {
+                    helper.assertTrue(player[0].position().distanceTo(movedTo[0]) < 0.01,
+                            "Once cancelled, players can move again: expected " + movedTo[0] + ", got " + player[0].position());
+                    // A later Prestige works as usual: its choice sweeps what the cancelled one left.
+                    PrestigeGameTests.runPrestigeAndChoose(helper);
+                    ServerLevel level = server.overworld();
+                    helper.assertTrue(level.getBlockState(placed[0]).isAir(), "The later Prestige should sweep the diamond block");
+                    helper.assertTrue(player[0].getEnderChestInventory().isEmpty(), "The later Prestige should convert the ender chest");
+                    long gold = 3 * IEMCProxy.INSTANCE.getValue(Items.GOLD_INGOT);
+                    PrestigeSweepGameTests.assertCredited(helper, balance[0], PrestigeSweepGameTests.diamondBlockEmc(helper) + gold);
+                    helper.assertFalse(RunAreas.current(server).equals(Optional.of(area[0])), "The later Prestige should start a new Run");
+                })
+                .thenExecute(() -> {
+                    player[0].discard();
+                    restore[0].run();
+                })
+                .thenSucceed();
+    }
+
     /** Re-rolls the candidates on offer ({@code /prestige} again) with the overworld's random seeded. */
     static void reRoll(GameTestHelper helper, long seed) {
         helper.getLevel().getServer().overworld().getRandom().setSeed(seed);
@@ -471,6 +554,17 @@ public class CandidateAreaGameTests {
     static String lineArgument(Component line, int i) {
         Object[] args = ((TranslatableContents) line.getContents()).getArgs();
         return i < args.length ? (args[i] instanceof Component c ? c.getString() : String.valueOf(args[i])) : "";
+    }
+
+    /** Runs {@code /prestige cancel} as the server console. @return the command's result */
+    static int cancel(GameTestHelper helper) {
+        MinecraftServer server = helper.getLevel().getServer();
+        try {
+            return server.getCommands().getDispatcher().execute("prestige cancel",
+                    server.createCommandSourceStack().withSuppressedOutput());
+        } catch (com.mojang.brigadier.exceptions.CommandSyntaxException e) {
+            throw new net.minecraft.gametest.framework.GameTestAssertException("/prestige cancel: " + e.getMessage());
+        }
     }
 
     /** Runs {@code /prestige choose <n>} as the server console. @return the command's result */
