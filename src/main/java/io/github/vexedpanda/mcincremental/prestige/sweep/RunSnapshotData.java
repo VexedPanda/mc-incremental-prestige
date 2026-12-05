@@ -18,7 +18,11 @@ import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtOps;
 import net.minecraft.nbt.NbtUtils;
 import net.minecraft.nbt.Tag;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -27,7 +31,7 @@ import net.minecraft.world.level.chunk.PalettedContainer;
 import net.minecraft.world.level.saveddata.SavedData;
 
 /**
- * The world's one Run snapshot: the block states of the Run area plus its margin as they were at Run start, per chunk
+ * The world's one Run snapshot: the block states of the Run area (in its Run dimension) plus its margin as they were at Run start, per chunk
  * section, and the entities there. Held in memory as copies of the live sections' containers; encoded only when saved, with the same codec
  * vanilla chunk saving uses (block states by name, so it survives registry id changes). Saved with the overworld.
  */
@@ -42,7 +46,7 @@ final class RunSnapshotData extends SavedData {
     @Nullable RunArea area;
     /** Chunks covered around the Run area, on every side. */
     int marginChunks;
-    /** The overworld's lowest section y when taken: section i of a chunk is at section y {@code minSection + i}. */
+    /** The Run dimension's lowest section y when taken: section i of a chunk is at section y {@code minSection + i}. */
     int minSection;
     /** Per chunk ({@link ChunkPos#toLong()}): a copy of every section's block states, bottom to top. */
     final Map<Long, PalettedContainer<BlockState>[]> chunks = new HashMap<>();
@@ -64,6 +68,7 @@ final class RunSnapshotData extends SavedData {
     @Override
     public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
         if (area == null) return tag;
+        tag.putString("dimension", area.dimension().location().toString());
         tag.putLong("area", area.centre().toLong());
         tag.putInt("radius", area.radiusChunks());
         tag.putInt("margin", marginChunks);
@@ -90,8 +95,12 @@ final class RunSnapshotData extends SavedData {
     private static RunSnapshotData load(CompoundTag tag, HolderLookup.Provider registries) {
         RunSnapshotData data = new RunSnapshotData();
         if (!tag.contains("area")) return data;
-        // Snapshots saved before the radius was configurable have none: their areas were radius 1.
-        data.area = new RunArea(new ChunkPos(tag.getLong("area")), tag.contains("radius") ? tag.getInt("radius") : 1);
+        // Snapshots saved before the radius was configurable have none: their areas were radius 1. Snapshots saved
+        // before Run dimensions have no dimension: they are of Overworld areas.
+        ResourceKey<Level> dimension = tag.contains("dimension")
+                ? ResourceKey.create(Registries.DIMENSION, ResourceLocation.parse(tag.getString("dimension")))
+                : Level.OVERWORLD;
+        data.area = new RunArea(dimension, new ChunkPos(tag.getLong("area")), tag.contains("radius") ? tag.getInt("radius") : 1);
         data.marginChunks = tag.getInt("margin");
         data.minSection = tag.getInt("min_section");
         for (Tag t : tag.getList("chunks", Tag.TAG_COMPOUND)) {

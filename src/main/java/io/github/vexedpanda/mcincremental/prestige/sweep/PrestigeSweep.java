@@ -11,6 +11,7 @@ import javax.annotation.Nullable;
 import io.github.vexedpanda.mcincremental.prestige.emc.FluidEmc;
 import io.github.vexedpanda.mcincremental.prestige.emc.ItemEmc;
 import io.github.vexedpanda.mcincremental.prestige.run.RunArea;
+import io.github.vexedpanda.mcincremental.prestige.run.RunAreas;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.server.MinecraftServer;
@@ -57,7 +58,7 @@ public final class PrestigeSweep {
     private PrestigeSweep() {}
 
     /**
-     * Sweeps the Run area the world's snapshot is of, then discards the snapshot, so a Run is swept at most once. Does
+     * Sweeps the Run area the world's snapshot is of, in its Run dimension, then discards the snapshot, so a Run is swept at most once. Does
      * nothing when there is no snapshot. Doesn't credit anything: the caller credits the returned {@link EmcCredit}.
      *
      * <p>Runs in phases, each finishing before the next starts, so a multiblock is credited whole: nothing is removed
@@ -83,7 +84,8 @@ public final class PrestigeSweep {
         RunSnapshotData snapshot = RunSnapshotData.get(server);
         RunArea area = snapshot.area;
         if (area == null) return credit;
-        ServerLevel level = server.overworld();
+        // The snapshot's own dimension, which is the old Run's: leftovers in other dimensions aren't swept.
+        ServerLevel level = RunAreas.level(server, area);
 
         List<BlockPos> changed = changedPositions(level, snapshot, area);
         Set<BlockPos> known = new HashSet<>();

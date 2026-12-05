@@ -74,7 +74,7 @@ public final class Discovery {
 
     /**
      * The periodic scan: discovers what every online player holds, and the contents of every item and fluid handler of
-     * the block entities in the current Run area's loaded chunks. Bounded: only the Run area's own chunks (no sweep
+     * the block entities in the current Run area's loaded chunks, in its Run dimension. Bounded: only the Run area's own chunks (no sweep
      * margin), only those already loaded (none is loaded or generated), and only reads (nothing is extracted).
      */
     public static void scan(MinecraftServer server) {
@@ -82,7 +82,7 @@ public final class Discovery {
         Optional<RunArea> current = RunAreas.current(server);
         if (current.isEmpty()) return;
         RunArea area = current.get();
-        ServerLevel level = server.overworld();
+        ServerLevel level = RunAreas.level(server, area);
         ChunkPos centre = area.centre();
         int radius = area.radiusChunks();
         for (int cx = centre.x - radius; cx <= centre.x + radius; cx++) {

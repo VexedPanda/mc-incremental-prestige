@@ -7,6 +7,7 @@ import java.util.Optional;
 import io.github.vexedpanda.mcincremental.prestige.McIncrementalPrestige;
 import io.github.vexedpanda.mcincremental.prestige.controller.CandidateArea;
 import io.github.vexedpanda.mcincremental.prestige.controller.CandidateAreas;
+import io.github.vexedpanda.mcincremental.prestige.controller.ClosedDimension;
 import io.github.vexedpanda.mcincremental.prestige.emc.WorldEmc;
 import io.github.vexedpanda.mcincremental.prestige.network.CancelPrestigePayload;
 import io.github.vexedpanda.mcincremental.prestige.network.CandidatesPayload;
@@ -62,6 +63,29 @@ public class CandidateScreenGameTests {
                 "Candidates should be numbered through the rows in order, got " + received.numbered());
         CandidatesPayload none = roundTrip(helper, new CandidatesPayload(List.of()));
         helper.assertTrue(none.rows().isEmpty(), "An empty payload (nothing offered) should stay empty, got " + none);
+        helper.succeed();
+    }
+
+    @GameTest(template = GameTests.EMPTY_TEMPLATE)
+    public static void theCandidatesPayloadRoundTripsWithAClosedDimensionAndItsRequirements(GameTestHelper helper) {
+        // An open Nether row with a fortress candidate, and the End closed with one of its three items latched.
+        CandidateArea fortress = new CandidateArea(new RunArea(Level.NETHER, new ChunkPos(-42, 12), 1), new CandidatePreview(
+                Optional.of(id("minecraft", "soul_sand_valley")), List.of(), List.of(), List.of(id("minecraft", "fortress"))));
+        ClosedDimension end = new ClosedDimension(Level.END, List.of(
+                new ClosedDimension.Requirement(id("minecraft", "ender_eye"), false),
+                new ClosedDimension.Requirement(id("minecraft", "blaze_powder"), true),
+                new ClosedDimension.Requirement(id("minecraft", "ender_pearl"), false)));
+        CandidatesPayload sent = new CandidatesPayload(List.of(new CandidatesPayload.Row(Level.NETHER, List.of(fortress))),
+                List.of(end));
+
+        CandidatesPayload received = roundTrip(helper, sent);
+
+        helper.assertTrue(received.equals(sent), "The payload should decode to what was sent, " + sent + ", got " + received);
+        helper.assertTrue(received.numbered().getFirst().area().dimension().equals(Level.NETHER),
+                "A candidate should keep its Run dimension, got " + received.numbered());
+        helper.assertTrue(received.closed().equals(List.of(end)),
+                "The closed End should keep its requirements, in order, with blaze powder alone known, got " + received.closed());
+        helper.assertTrue(received.numbered().equals(List.of(fortress)), "A closed dimension offers no candidate to number");
         helper.succeed();
     }
 

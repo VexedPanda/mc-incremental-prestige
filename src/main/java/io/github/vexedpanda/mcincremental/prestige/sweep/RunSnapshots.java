@@ -9,6 +9,7 @@ import java.util.function.Supplier;
 import io.github.vexedpanda.mcincremental.prestige.McIncrementalPrestige;
 import io.github.vexedpanda.mcincremental.prestige.run.RunArea;
 import io.github.vexedpanda.mcincremental.prestige.run.RunAreaConfig;
+import io.github.vexedpanda.mcincremental.prestige.run.RunAreas;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerChunkCache;
 import net.minecraft.server.level.ServerLevel;
@@ -45,14 +46,14 @@ public final class RunSnapshots {
     }
 
     /**
-     * Snapshots the Run area plus the sweep margin ({@link RunAreaConfig#SWEEP_MARGIN_CHUNKS}: fluids, explosions and
+     * Snapshots the Run area, in its Run dimension, plus the sweep margin ({@link RunAreaConfig#SWEEP_MARGIN_CHUNKS}: fluids, explosions and
      * thrown items can reach past the world border, so the sweep can cover a margin, #31) as it is now, replacing the world's snapshot. Call it at Run
      * start, before any player arrives. Loads, generates and ticks the chunks first, blocking the server thread until
      * they are ticking: only then has worldgen post-processing (fence shapes, spring fluid ticks) run, so the snapshot
      * matches the world the players will find.
      */
     public static void take(MinecraftServer server, RunArea area) {
-        ServerLevel level = server.overworld();
+        ServerLevel level = RunAreas.level(server, area);
         int margin = RunAreaConfig.SWEEP_MARGIN_CHUNKS.get();
         int radius = area.radiusChunks() + margin;
         ChunkPos centre = area.centre();

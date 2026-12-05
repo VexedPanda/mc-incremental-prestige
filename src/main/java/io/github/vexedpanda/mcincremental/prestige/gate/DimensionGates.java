@@ -43,7 +43,7 @@ import net.neoforged.neoforge.event.server.ServerStartedEvent;
 public final class DimensionGates {
     /** The Nether's gate: Obsidian and Flint and Steel, a portal's worth. */
     public static final DimensionGate NETHER = new DimensionGate(Level.NETHER,
-            List.of(Items.OBSIDIAN, Items.FLINT_AND_STEEL), Optional.empty(), PrestigeAdvancements.id("nether"), false);
+            List.of(Items.OBSIDIAN, Items.FLINT_AND_STEEL), Optional.empty(), PrestigeAdvancements.id("nether"), true);
     /**
      * The End's gate: an Eye of Ender, Blaze Powder and an Ender Pearl, and only once the Nether's is open, so a traded
      * ender pearl can't skip the Nether.
@@ -57,6 +57,17 @@ public final class DimensionGates {
     private static final String KEY_PREFIX = McIncrementalPrestige.MODID + ".gate.";
 
     private DimensionGates() {}
+
+    /** Every Run dimension, in the order a Prestige offers them (and numbers their Candidate areas). */
+    public static final List<ResourceKey<Level>> RUN_DIMENSIONS = List.of(Level.OVERWORLD, Level.NETHER, Level.END);
+
+    /**
+     * Whether a Prestige offers Candidate areas in the dimension: it is open ({@link #isOpen}) and its Runs are
+     * implemented ({@link DimensionGate#runsAvailable}; the Overworld's always are).
+     */
+    public static boolean offersRuns(MinecraftServer server, ResourceKey<Level> dimension) {
+        return isOpen(server, dimension) && gate(dimension).map(DimensionGate::runsAvailable).orElse(true);
+    }
 
     /** The dimension's gate, if it has one (the Overworld has none). */
     public static Optional<DimensionGate> gate(ResourceKey<Level> dimension) {
@@ -93,6 +104,7 @@ public final class DimensionGates {
     }
 
     private static void check(MinecraftServer server, Collection<ItemInfo> knowledge) {
+        if (pinned > 0) return;
         DimensionGateData data = DimensionGateData.get(server);
         if (data.open.size() == GATES.size()) return;
         // By item, not ItemInfo: a damaged or enchanted Flint and Steel is still Flint and Steel.
@@ -181,6 +193,18 @@ public final class DimensionGates {
     }
 
     // ---- Tests ----
+
+    /** While above 0, checks latch and open nothing ({@link #pin}). */
+    private static int pinned;
+
+    /**
+     * Pins the gate state (tests): until the matching {@code pin(false)}, Knowledge growing latches and opens nothing,
+     * so a test that learns Obsidian and Flint and Steel can't open the Nether's gate under a Prestige that expects it
+     * closed. Calls nest.
+     */
+    public static void pin(boolean pin) {
+        pinned += pin ? 1 : -1;
+    }
 
     /** The world's gate state as saved (tests: save it to put it back afterwards). */
     public static CompoundTag saveState(MinecraftServer server) {
