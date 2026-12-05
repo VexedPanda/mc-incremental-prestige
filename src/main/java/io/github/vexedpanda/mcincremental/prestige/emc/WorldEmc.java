@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Set;
 
 import io.github.vexedpanda.mcincremental.prestige.McIncrementalPrestige;
+import io.github.vexedpanda.mcincremental.prestige.gate.DimensionGates;
 import moze_intel.projecte.api.ItemInfo;
 import moze_intel.projecte.api.capabilities.IKnowledgeProvider;
 import moze_intel.projecte.api.capabilities.PECapabilities;
@@ -83,6 +84,7 @@ public final class WorldEmc {
         if (!data.knowledge.add(info)) return false;
         data.setDirty();
         pushKnowledge(data, List.of(info), List.of());
+        DimensionGates.knowledgeGrew(server, data.knowledge);
         return true;
     }
 
@@ -170,6 +172,7 @@ public final class WorldEmc {
             data.knowledge.removeAll(forgotten);
             data.setDirty();
             pushKnowledge(data, learned, forgotten);
+            if (!learned.isEmpty()) DimensionGates.knowledgeGrew(server, data.knowledge);
         }
         return data;
     }

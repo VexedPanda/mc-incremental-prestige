@@ -39,5 +39,19 @@
   "mcincremental_prestige.screen.cancel.tooltip": "Cancel the Prestige for everyone: nothing is swept and the Run goes on",
   "mcincremental_prestige.screen.dimension.minecraft.overworld": "Overworld",
   "mcincremental_prestige.screen.dimension.minecraft.the_nether": "The Nether",
-  "mcincremental_prestige.screen.dimension.minecraft.the_end": "The End"
+  "mcincremental_prestige.screen.dimension.minecraft.the_end": "The End",
+  "advancements.mcincremental_prestige.prestige.root.title": "A Fresh Start",
+  "advancements.mcincremental_prestige.prestige.root.description": "Start the world's first Run",
+  "advancements.mcincremental_prestige.prestige.nether.title": "The Nether Opens",
+  "advancements.mcincremental_prestige.prestige.nether.description": "Learn Obsidian and Flint and Steel to open the Nether as a Run dimension",
+  "advancements.mcincremental_prestige.prestige.end.title": "The End Opens",
+  "advancements.mcincremental_prestige.prestige.end.description": "Once the Nether is open, learn an Eye of Ender, Blaze Powder and an Ender Pearl to open the End as a Run dimension",
+  "mcincremental_prestige.gate.opened.minecraft.the_nether": "The Nether's Dimension gate has opened! Pick the Nether at your next Prestige.",
+  "mcincremental_prestige.gate.opened.minecraft.the_nether.later_update": "The Nether's Dimension gate has opened! Nether Runs arrive in a later update.",
+  "mcincremental_prestige.gate.opened.minecraft.the_end": "The End's Dimension gate has opened! Pick the End at your next Prestige.",
+  "mcincremental_prestige.gate.opened.minecraft.the_end.later_update": "The End's Dimension gate has opened! End Runs arrive in a later update.",
+  "mcincremental_prestige.gate.opened_while_away.minecraft.the_nether": "The Nether's Dimension gate opened while you were away! Pick the Nether at your next Prestige.",
+  "mcincremental_prestige.gate.opened_while_away.minecraft.the_nether.later_update": "The Nether's Dimension gate opened while you were away! Nether Runs arrive in a later update.",
+  "mcincremental_prestige.gate.opened_while_away.minecraft.the_end": "The End's Dimension gate opened while you were away! Pick the End at your next Prestige.",
+  "mcincremental_prestige.gate.opened_while_away.minecraft.the_end.later_update": "The End's Dimension gate opened while you were away! End Runs arrive in a later update."
 }

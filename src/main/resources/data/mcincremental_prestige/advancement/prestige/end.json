@@ -1,0 +1,17 @@
+{
+  "parent": "mcincremental_prestige:prestige/nether",
+  "display": {
+    "icon": { "id": "minecraft:end_stone" },
+    "title": { "translate": "advancements.mcincremental_prestige.prestige.end.title" },
+    "description": { "translate": "advancements.mcincremental_prestige.prestige.end.description" },
+    "frame": "goal",
+    "show_toast": true,
+    "announce_to_chat": false,
+    "hidden": false
+  },
+  "criteria": {
+    "ender_eye": { "trigger": "minecraft:impossible" },
+    "blaze_powder": { "trigger": "minecraft:impossible" },
+    "ender_pearl": { "trigger": "minecraft:impossible" }
+  }
+}

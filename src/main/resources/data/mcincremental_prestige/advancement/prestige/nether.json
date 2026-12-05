@@ -1,0 +1,16 @@
+{
+  "parent": "mcincremental_prestige:prestige/root",
+  "display": {
+    "icon": { "id": "minecraft:netherrack" },
+    "title": { "translate": "advancements.mcincremental_prestige.prestige.nether.title" },
+    "description": { "translate": "advancements.mcincremental_prestige.prestige.nether.description" },
+    "frame": "goal",
+    "show_toast": true,
+    "announce_to_chat": false,
+    "hidden": false
+  },
+  "criteria": {
+    "obsidian": { "trigger": "minecraft:impossible" },
+    "flint_and_steel": { "trigger": "minecraft:impossible" }
+  }
+}

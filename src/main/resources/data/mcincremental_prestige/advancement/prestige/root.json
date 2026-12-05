@@ -1,0 +1,15 @@
+{
+  "display": {
+    "icon": { "id": "mcincremental_prestige:prestige" },
+    "title": { "translate": "advancements.mcincremental_prestige.prestige.root.title" },
+    "description": { "translate": "advancements.mcincremental_prestige.prestige.root.description" },
+    "background": "minecraft:textures/gui/advancements/backgrounds/stone.png",
+    "frame": "task",
+    "show_toast": true,
+    "announce_to_chat": false,
+    "hidden": false
+  },
+  "criteria": {
+    "first_run": { "trigger": "minecraft:impossible" }
+  }
+}
