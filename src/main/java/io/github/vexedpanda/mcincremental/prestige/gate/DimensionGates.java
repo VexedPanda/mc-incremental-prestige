@@ -50,7 +50,7 @@ public final class DimensionGates {
      */
     public static final DimensionGate END = new DimensionGate(Level.END,
             List.of(Items.ENDER_EYE, Items.BLAZE_POWDER, Items.ENDER_PEARL), Optional.of(Level.NETHER),
-            PrestigeAdvancements.id("end"), false);
+            PrestigeAdvancements.id("end"), true);
     /** Every gate, each after any gate it depends on, so one check can open a gate and then the next. */
     public static final List<DimensionGate> GATES = List.of(NETHER, END);
 

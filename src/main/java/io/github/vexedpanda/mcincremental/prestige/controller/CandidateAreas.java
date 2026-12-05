@@ -184,7 +184,7 @@ public final class CandidateAreas {
 
     /**
      * Starts a fresh candidate search ({@link CandidateSearch}) for {@link #COUNT} Candidate areas in each Run
-     * dimension a Prestige offers ({@link #offeredDimensions}: the Overworld, and the Nether once its gate is open),
+     * dimension a Prestige offers ({@link #offeredDimensions}: the Overworld, then the Nether and the End once their gates are open),
      * replacing any on offer (a re-roll) and any parked. The choice is pending from now: players are held, and the
      * candidates are shown as the search finds them.
      */

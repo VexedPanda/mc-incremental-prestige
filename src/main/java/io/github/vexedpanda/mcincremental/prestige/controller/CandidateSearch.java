@@ -58,7 +58,7 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
  *   <li><b>Budget:</b> one {@link #SEARCH_BUDGET} of search time for the whole search, every dimension, foreground and
  *       background: the time between the ticks it works in (at most {@link #MAX_GAP_NANOS} per gap, so a paused
  *       singleplayer game doesn't spend it) and the time it works. Once spent, the search stops refining: each dimension's unfilled slots are filled with the areas
- *       already picked for them, or plain areas that only keep their distance (no ocean or lava rule), and previewed,
+ *       already picked for them, or plain areas that only keep their distance (no ocean, lava or land rule), and previewed,
  *       so every open dimension still offers {@link CandidateAreas#COUNT}, slightly past the budget if need be.</li>
  *   <li><b>Cancel:</b> parks the job ({@link #park}): it goes on in the background, at most {@link
  *       #BACKGROUND_SLICE_NANOS} of work per tick and paused while the server is behind (average tick over {@link

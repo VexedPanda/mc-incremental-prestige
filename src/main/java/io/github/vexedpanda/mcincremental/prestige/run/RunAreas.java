@@ -34,7 +34,10 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.NoiseColumn;
 import net.minecraft.world.level.border.WorldBorder;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
+import net.minecraft.world.level.levelgen.DensityFunction;
 import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator;
+import net.minecraft.world.level.levelgen.NoiseSettings;
 import net.minecraft.world.level.levelgen.structure.Structure;
 
 /**
@@ -65,6 +68,14 @@ public final class RunAreas {
      * 123 to 127); the search goes down from here.
      */
     private static final int CEILING_SPAWN_TOP = 120;
+    /** The feet height of the End's fallback platform, about where the outer islands' tops are. */
+    private static final int END_PLATFORM_Y = 64;
+    /**
+     * The End's main island zone, in chunks from 0,0: vanilla gives every chunk with x² + z² ≤ this² the main island's
+     * biome ({@code TheEndBiomeSource}) and grows outer islands only beyond it (the end island density), so 1024 blocks.
+     * End Run areas lie wholly outside it: never on the dragon's island or its fight area.
+     */
+    public static final int END_MAIN_ISLAND_CHUNKS = 64;
 
     private RunAreas() {}
 
@@ -150,7 +161,9 @@ public final class RunAreas {
      * {@link #candidates(MinecraftServer, int, RandomSource, List)} in {@code dimension}: spaced from that dimension's
      * earlier Run areas only, starting from its last one (or, before its first, from the point matching the world's
      * last Run area, {@link #origin}), and skipping the dimension's unsuitable centres: ocean in the Overworld ({@link
-     * RunAreaConfig#AVOID_OCEANS}), a lava sea in the Nether ({@link RunAreaConfig#AVOID_LAVA_SEAS}).
+     * RunAreaConfig#AVOID_OCEANS}), a lava sea in the Nether ({@link RunAreaConfig#AVOID_LAVA_SEAS}), too little land in
+     * the End ({@link #isEndMostlyVoid}). End areas also never reach the main island ({@link #isOnEndMainIsland}), a
+     * rule never dropped.
      */
     public static List<RunArea> candidates(MinecraftServer server, ResourceKey<Level> dimension, int count,
             RandomSource random, List<RunArea> alsoTaken) {
@@ -168,7 +181,8 @@ public final class RunAreas {
 
     /**
      * {@link #candidates(MinecraftServer, ResourceKey, int, RandomSource, List)} keeping only the distance rules: no
-     * ocean or lava-sea check. For the candidate search once its budget is spent.
+     * ocean, lava-sea or land check (the End's main island stays excluded). For the candidate search once its budget is
+     * spent.
      */
     public static List<RunArea> plainCandidates(MinecraftServer server, ResourceKey<Level> dimension, int count,
             RandomSource random, List<RunArea> alsoTaken) {
@@ -183,7 +197,28 @@ public final class RunAreas {
         if (level.dimension().equals(Level.NETHER)) {
             return RunAreaConfig.AVOID_LAVA_SEAS.get() ? c -> isLavaSeaCentred(level, c) : c -> false;
         }
+        if (level.dimension().equals(Level.END)) return c -> isEndMostlyVoid(level, c);
         return c -> false;
+    }
+
+    /**
+     * The dimension's hard rule for areas, never dropped (unlike {@link #unsuitable}, which the fallback and the
+     * candidate search's timeout drop): in the End, an area reaching into the main island zone ({@link
+     * #isOnEndMainIsland}).
+     */
+    private static Predicate<RunArea> forbidden(ServerLevel level) {
+        return level.dimension().equals(Level.END) ? RunAreas::isOnEndMainIsland : area -> false;
+    }
+
+    /**
+     * Whether any chunk of the area is in the End's main island zone ({@link #END_MAIN_ISLAND_CHUNKS}): the dragon's
+     * island and the void ring around it, where vanilla grows no outer islands.
+     */
+    public static boolean isOnEndMainIsland(RunArea area) {
+        // The area's chunk nearest 0,0.
+        long x = Math.max(0, Math.abs(area.centre().x) - area.radiusChunks());
+        long z = Math.max(0, Math.abs(area.centre().z) - area.radiusChunks());
+        return x * x + z * z <= (long) END_MAIN_ISLAND_CHUNKS * END_MAIN_ISLAND_CHUNKS;
     }
 
     private static List<RunArea> candidates(MinecraftServer server, ResourceKey<Level> dimension, int count,
@@ -192,14 +227,15 @@ public final class RunAreas {
         ChunkPos origin = origin(server, level);
         List<RunArea> taken = taken(server, dimension, alsoTaken);
         int maxCentre = maxCentreChunk(level);
+        Predicate<RunArea> forbidden = forbidden(level);
         List<RunArea> picked = new ArrayList<>();
         for (int i = 0; i < count; i++) {
-            RunArea area = choose(random, dimension, origin, taken, unsuitable, maxCentre).orElseGet(() -> {
+            RunArea area = choose(random, dimension, origin, taken, forbidden, unsuitable, maxCentre).orElseGet(() -> {
                 // E.g. the current area is deep in a huge ocean: better an ocean Run area (with a stone spawn block)
                 // than no Prestige.
-                McIncrementalPrestige.LOGGER.warn("Every candidate Run area in {} was unsuitable (ocean or lava sea); "
-                        + "ignoring the check", dimension.location());
-                return choose(random, dimension, origin, taken, c -> false, maxCentre)
+                McIncrementalPrestige.LOGGER.warn("Every candidate Run area in {} was unsuitable (ocean, lava sea or too "
+                        + "little land); ignoring the check", dimension.location());
+                return choose(random, dimension, origin, taken, forbidden, c -> false, maxCentre)
                         .orElseThrow(() -> new IllegalStateException("No free Run area found after " + MAX_ATTEMPTS + " attempts"));
             });
             taken.add(area);
@@ -221,6 +257,7 @@ public final class RunAreas {
         ChunkPos origin = origin(server, level);
         List<RunArea> taken = taken(server, dimension, alsoTaken);
         int maxCentre = maxCentreChunk(level);
+        Predicate<RunArea> forbidden = forbidden(level);
         Predicate<ChunkPos> unsuitable = unsuitable(level);
         int minDistance = RunAreaConfig.MIN_DISTANCE_CHUNKS.get();
         // The structure start each attempt located (empty: none near its point); the attempts without the centre check
@@ -243,7 +280,7 @@ public final class RunAreas {
                 if (Math.abs(x) > maxCentre || Math.abs(z) > maxCentre) continue;
                 RunArea candidate = new RunArea(dimension, new ChunkPos(x, z), RunAreaConfig.RADIUS_CHUNKS.get());
                 if (taken.stream().allMatch(old -> old.distanceChunks(candidate) >= minDistance)
-                        && !check.test(candidate.centre())) return Optional.of(candidate);
+                        && !forbidden.test(candidate) && !check.test(candidate.centre())) return Optional.of(candidate);
             }
         }
         McIncrementalPrestige.LOGGER.info("No free Run area on a structure start in {}: located {}", dimension.location(), located);
@@ -304,8 +341,25 @@ public final class RunAreas {
             fromScale = scale(level(server, last));
         }
         double factor = fromScale / scale(level);
-        return new ChunkPos(SectionPos.blockToSectionCoord(Mth.floor(x * factor)),
+        ChunkPos origin = new ChunkPos(SectionPos.blockToSectionCoord(Mth.floor(x * factor)),
                 SectionPos.blockToSectionCoord(Mth.floor(z * factor)));
+        return level.dimension().equals(Level.END) ? pastEndMainIsland(origin) : origin;
+    }
+
+    /**
+     * {@code origin} pushed straight out from 0,0 to just past the End's main island zone if it is inside it (along +x
+     * from 0,0 itself), so the End's first areas are placed around the outer islands nearest the matching point.
+     */
+    private static ChunkPos pastEndMainIsland(ChunkPos origin) {
+        double distance = Math.sqrt((double) origin.x * origin.x + (double) origin.z * origin.z);
+        int edge = END_MAIN_ISLAND_CHUNKS + RunAreaConfig.RADIUS_CHUNKS.get() + 1;
+        if (distance >= edge) return origin;
+        if (distance == 0) return new ChunkPos(edge, 0);
+        return new ChunkPos(awayFromZero(origin.x * edge / distance), awayFromZero(origin.z * edge / distance));
+    }
+
+    private static int awayFromZero(double value) {
+        return (int) (Math.signum(value) * Math.ceil(Math.abs(value)));
     }
 
     /** The dimension's earlier Run areas and {@code alsoTaken}: what new areas keep their distance from. */
@@ -417,6 +471,75 @@ public final class RunAreas {
         return false;
     }
 
+    /** The least share of an End Run area's columns that must hold ground (any block), user story 21. */
+    public static final double END_MIN_LAND_SHARE = 0.25;
+    /**
+     * Blocks between the columns {@link #endLandShare} samples, along x and z: the End's noise cell width, so a 3x3
+     * area is read at 36 columns instead of 2304 (islands are dozens of blocks across).
+     */
+    private static final int END_LAND_SAMPLE_STEP = 8;
+    /** Blocks between the heights {@link #hasGround} reads the End's density at: its noise cell height. */
+    private static final int END_LAND_Y_STEP = 4;
+
+    /**
+     * Whether the End area centred on {@code chunk} (with the configured radius) holds less than {@link
+     * #END_MIN_LAND_SHARE} land ({@link #endLandShare}), stopping as soon as the answer is known.
+     */
+    public static boolean isEndMostlyVoid(ServerLevel level, ChunkPos chunk) {
+        List<BlockPos> columns = endLandColumns(new RunArea(level.dimension(), chunk, RunAreaConfig.RADIUS_CHUNKS.get()));
+        int needed = (int) Math.ceil(END_MIN_LAND_SHARE * columns.size());
+        int land = 0, left = columns.size();
+        for (BlockPos column : columns) {
+            if (hasGround(level, column)) land++;
+            left--;
+            if (land >= needed) return false;
+            if (land + left < needed) return true;
+        }
+        return true;
+    }
+
+    /**
+     * The share of the area's columns that hold ground (any non-air block), sampled every {@link
+     * #END_LAND_SAMPLE_STEP} blocks and read from the generator's base terrain ({@code getBaseColumn}: noise only, no
+     * features such as chorus or end cities, nothing generated), so checking a candidate is cheap.
+     */
+    public static double endLandShare(ServerLevel level, RunArea area) {
+        List<BlockPos> columns = endLandColumns(area);
+        return (double) columns.stream().filter(c -> hasGround(level, c)).count() / columns.size();
+    }
+
+    /** The columns {@link #endLandShare} samples: every {@link #END_LAND_SAMPLE_STEP} blocks, y 0. */
+    private static List<BlockPos> endLandColumns(RunArea area) {
+        List<BlockPos> columns = new ArrayList<>();
+        for (int x = area.minBlockX() + END_LAND_SAMPLE_STEP / 2; x <= area.maxBlockX(); x += END_LAND_SAMPLE_STEP) {
+            for (int z = area.minBlockZ() + END_LAND_SAMPLE_STEP / 2; z <= area.maxBlockZ(); z += END_LAND_SAMPLE_STEP) {
+                columns.add(new BlockPos(x, 0, z));
+            }
+        }
+        return columns;
+    }
+
+    /**
+     * Whether the End's terrain noise puts any block in the column: its final density is positive at some y, read
+     * every {@link #END_LAND_Y_STEP} blocks through the generator's noise height. A point read of the density skips
+     * the cell interpolation worldgen does and computes nothing else ({@code getBaseColumn} builds a whole noise
+     * column, about 2 ms in the End, as its island function is recomputed at every cell corner).
+     */
+    private static boolean hasGround(ServerLevel level, BlockPos column) {
+        ServerChunkCache chunks = level.getChunkSource();
+        DensityFunction density = chunks.randomState().router().finalDensity();
+        int minY = level.getMinBuildHeight(), maxY = level.getMaxBuildHeight();
+        if (chunks.getGenerator() instanceof NoiseBasedChunkGenerator noise) {
+            NoiseSettings settings = noise.generatorSettings().value().noiseSettings();
+            minY = settings.minY();
+            maxY = settings.minY() + settings.height();
+        }
+        for (int y = minY; y < maxY; y += END_LAND_Y_STEP) {
+            if (density.compute(new DensityFunction.SinglePointContext(column.getX(), y, column.getZ())) > 0) return true;
+        }
+        return false;
+    }
+
     /** Ocean and deep ocean biomes, by the vanilla tags (modded oceans tag themselves too). */
     public static boolean isOcean(Holder<Biome> biome) {
         return biome.is(BiomeTags.IS_OCEAN) || biome.is(BiomeTags.IS_DEEP_OCEAN);
@@ -455,9 +578,11 @@ public final class RunAreas {
     /**
      * The Run area's spawn point: the safe column ({@link #isSafeSpawn}) nearest the area's middle, searched in square
      * rings outward and never outside the area. A column's spot is its surface, or in a dimension with a ceiling (the
-     * Nether) the highest safe spot below the ceiling, searching down from {@link #CEILING_SPAWN_TOP}. If the whole area
-     * is unsafe (all sea or lava, possible with the ocean check off), makes the middle safe: in the Overworld a stone
-     * block to stand on and air above it; under a ceiling a 3x3 netherrack platform at mid height with air above it.
+     * Nether) the highest safe spot below the ceiling, searching down from {@link #CEILING_SPAWN_TOP}. In the End the
+     * surface is the highest solid island ground, and a void column has none (its surface is below the world). If the
+     * whole area is unsafe (all sea, lava or void, possible once a rule was dropped), makes the middle safe: in the
+     * Overworld a stone block to stand on and air above it; under a ceiling a 3x3 netherrack platform at mid height,
+     * and in the End a 3x3 end stone platform at y {@link #END_PLATFORM_Y}, each with air above it.
      * Loads (generating if needed) the chunks it searches; deterministic, so calling it again gives the same point.
      */
     public static BlockPos spawnPoint(ServerLevel level, RunArea area) {
@@ -474,7 +599,14 @@ public final class RunAreas {
                 }
             }
         }
-        if (level.dimensionType().hasCeiling()) return platform(level, mx, mz);
+        if (level.dimensionType().hasCeiling()) {
+            int y = Math.min(spawnSearchTop(level), level.getMinBuildHeight() + level.getLogicalHeight() / 2);
+            return platform(level, new BlockPos(mx, y, mz), Blocks.NETHERRACK.defaultBlockState());
+        }
+        if (level.dimension().equals(Level.END)) {
+            // The void: a stone block at the surface would be below the world.
+            return platform(level, new BlockPos(mx, END_PLATFORM_Y, mz), Blocks.END_STONE.defaultBlockState());
+        }
         BlockPos feet = surface(level, mx, mz);
         level.setBlockAndUpdate(feet.below(), Blocks.STONE.defaultBlockState());
         level.setBlockAndUpdate(feet, Blocks.AIR.defaultBlockState());
@@ -500,13 +632,12 @@ public final class RunAreas {
                 && state.getCollisionShape(level, pos).isEmpty() && !state.is(Blocks.POWDER_SNOW);
     }
 
-    /** A 3x3 netherrack platform at mid height under the ceiling, with two blocks of air above: the feet spot. */
-    private static BlockPos platform(ServerLevel level, int x, int z) {
-        BlockPos feet = new BlockPos(x, Math.min(spawnSearchTop(level), level.getMinBuildHeight() + level.getLogicalHeight() / 2), z);
+    /** A 3x3 platform of {@code floor} under {@code feet}, with two blocks of air above: the feet spot. */
+    private static BlockPos platform(ServerLevel level, BlockPos feet, BlockState floor) {
         for (int dx = -1; dx <= 1; dx++) {
             for (int dz = -1; dz <= 1; dz++) {
                 BlockPos column = feet.offset(dx, 0, dz);
-                level.setBlockAndUpdate(column.below(), Blocks.NETHERRACK.defaultBlockState());
+                level.setBlockAndUpdate(column.below(), floor);
                 level.setBlockAndUpdate(column, Blocks.AIR.defaultBlockState());
                 level.setBlockAndUpdate(column.above(), Blocks.AIR.defaultBlockState());
             }
@@ -541,7 +672,7 @@ public final class RunAreas {
      * {@code taken} area (earlier Run areas and the candidates already picked) and not {@code unsuitable}.
      */
     private static Optional<RunArea> choose(RandomSource random, ResourceKey<Level> dimension, ChunkPos origin,
-            List<RunArea> taken, Predicate<ChunkPos> unsuitable, int maxCentre) {
+            List<RunArea> taken, Predicate<RunArea> forbidden, Predicate<ChunkPos> unsuitable, int maxCentre) {
         int minDistance = RunAreaConfig.MIN_DISTANCE_CHUNKS.get();
         for (int attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
             double angle = random.nextDouble() * Mth.TWO_PI;
@@ -553,7 +684,7 @@ public final class RunAreas {
             if (Math.abs(x) > maxCentre || Math.abs(z) > maxCentre) continue;
             RunArea candidate = new RunArea(dimension, new ChunkPos(x, z), RunAreaConfig.RADIUS_CHUNKS.get());
             if (taken.stream().allMatch(old -> old.distanceChunks(candidate) >= minDistance)
-                    && !unsuitable.test(candidate.centre())) return Optional.of(candidate);
+                    && !forbidden.test(candidate) && !unsuitable.test(candidate.centre())) return Optional.of(candidate);
         }
         return Optional.empty();
     }

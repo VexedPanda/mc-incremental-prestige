@@ -16,8 +16,8 @@ import net.neoforged.neoforge.event.level.BlockEvent;
 
 /**
  * A Run stays in its Run dimension, which only changes at Prestige (pack ADR-0008): during a Run, lighting a Nether
- * portal frame fails and no portal (Nether, End, End gateway) moves anything, and a player who respawns in another
- * dimension is moved back. Before the world's first Run, portals work as usual. Server thread only.
+ * portal frame fails and no portal (Nether, End, End gateway, the End's exit portal and its credits) moves anything,
+ * and a player who respawns in another dimension is moved back. Before the world's first Run, portals work as usual. Server thread only.
  */
 @EventBusSubscriber(modid = McIncrementalPrestige.MODID)
 public final class RunDimensionLock {
@@ -51,6 +51,20 @@ public final class RunDimensionLock {
         if (entity instanceof ServerPlayer player) {
             player.displayClientMessage(Component.translatable(BLOCKED_KEY), true);
         }
+    }
+
+    /**
+     * Whether to stop the End's exit portal from rolling the credits (called by {@code ServerPlayerMixin} at the start
+     * of {@code ServerPlayer.showEndCredits}): during a Run it does, and the player stays put and is told so. A player
+     * who hasn't seen the credits never reaches {@code changeDimension} from the exit portal ({@code
+     * EndPortalBlock.entityInside} calls {@code showEndCredits} instead, which removes the player from the End and
+     * respawns them after the credits), so {@link #onTravel} can't stop it. One who has goes through {@code
+     * handlePortal} as usual and is stopped there.
+     */
+    public static boolean stopsEndCredits(ServerPlayer player) {
+        if (player.getServer() == null || !duringRun(player.getServer())) return false;
+        player.displayClientMessage(Component.translatable(BLOCKED_KEY), true);
+        return true;
     }
 
     /**

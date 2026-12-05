@@ -1,6 +1,7 @@
 package io.github.vexedpanda.mcincremental.prestige.gametest;
 
 import java.math.BigInteger;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
@@ -91,6 +92,36 @@ public class CandidateScreenGameTests {
         helper.assertTrue(received.closed().equals(List.of(end)),
                 "The closed End should keep its requirements, in order, with blaze powder alone known, got " + received.closed());
         helper.assertTrue(received.numbered().equals(List.of(Optional.of(fortress))), "A closed dimension offers no candidate to number");
+        helper.succeed();
+    }
+
+    @GameTest(template = GameTests.EMPTY_TEMPLATE)
+    public static void theCandidatesPayloadRoundTripsWithAllThreeRunDimensionsOpen(GameTestHelper helper) {
+        // Every gate open (spec 2 slice 3): three rows of 3, numbered 1-3, 4-6 and 7-9, and nothing closed.
+        List<CandidatesPayload.Row> rows = new ArrayList<>();
+        List<CandidateArea> all = new ArrayList<>();
+        for (var dimension : List.of(Level.OVERWORLD, Level.NETHER, Level.END)) {
+            List<CandidateArea> row = new ArrayList<>();
+            for (int i = 0; i < 3; i++) {
+                List<ResourceLocation> structures = dimension.equals(Level.END) && i == 0 ? List.of(id("minecraft", "end_city")) : List.of();
+                row.add(new CandidateArea(new RunArea(dimension, new ChunkPos(100 + 9 * i, -60), 1), new CandidatePreview(
+                        Optional.of(id("minecraft", dimension.equals(Level.END) ? "end_highlands" : "plains")), List.of(), List.of(), structures)));
+            }
+            rows.add(CandidatesPayload.Row.of(dimension, row));
+            all.addAll(row);
+        }
+        CandidatesPayload sent = new CandidatesPayload(rows);
+
+        CandidatesPayload received = roundTrip(helper, sent);
+
+        helper.assertTrue(received.equals(sent), "The payload should decode to what was sent, " + sent + ", got " + received);
+        helper.assertTrue(received.rows().stream().map(CandidatesPayload.Row::dimension).toList().equals(List.of(Level.OVERWORLD, Level.NETHER, Level.END)),
+                "The rows should be the Overworld, the Nether and the End, got " + received.rows());
+        helper.assertTrue(received.numbered().size() == 9 && received.numbered().get(6).equals(Optional.of(all.get(6)))
+                        && received.numbered().get(6).orElseThrow().area().dimension().equals(Level.END)
+                        && received.numbered().get(6).orElseThrow().preview().structures().contains(id("minecraft", "end_city")),
+                "Candidate 7 should be the End's first, with its end city, got " + received.numbered());
+        helper.assertTrue(received.closed().isEmpty(), "With every gate open, nothing should be closed, got " + received.closed());
         helper.succeed();
     }
 

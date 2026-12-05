@@ -103,6 +103,10 @@ public class DimensionGateGameTests {
                         "Each opening should be announced once, got " + messages);
                 helper.assertTrue(key(messages.get(0)).equals(DimensionGates.announcementKey(DimensionGates.NETHER, OPENED)),
                         "The Nether should be announced first, got " + messages);
+                // End Runs ship (spec 2 slice 3): the announcement says to pick it, not "a later update".
+                helper.assertTrue(key(messages.get(1)).equals("mcincremental_prestige.gate.opened.minecraft.the_end"),
+                        "The End's announcement should say to pick it at the next Prestige, got " + key(messages.get(1)));
+                helper.assertTrue(DimensionGates.offersRuns(server, Level.END), "An open End should be offered for Runs");
             } finally {
                 player.discard();
             }
