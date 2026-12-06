@@ -38,7 +38,7 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
  * The Prestige sweep of inventories, tanks and fluid sources (VexedPanda/Mc-incremental#30), and the ender chest wipe.
  * Same pattern as {@link PrestigeSweepGameTests}: Prestige to start a Run, change the Run area, Prestige again, check.
  * Expected values are ProjectE's defaults (diamond 8192, iron ingot 256, coal 128) and the GameTest fluid values
- * ({@code src/test/resources/.../fluid_emc/gametest.json}: lava 1500 per 1000 mB, water unlisted). The sweep takes only
+ * ({@code src/test/resources/.../fluid_emc/gametest.json}: lava 1500 per 1000 mB, water 0). The sweep takes only
  * what the world's Knowledge holds, so each test learns what it expects swept.
  */
 @GameTestHolder(McIncrementalPrestige.MODID)

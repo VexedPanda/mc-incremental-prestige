@@ -7,12 +7,14 @@ import io.github.vexedpanda.mcincremental.prestige.barrel.EmcBarrelBlockEntity;
 import io.github.vexedpanda.mcincremental.prestige.barrel.EmcBarrels;
 import io.github.vexedpanda.mcincremental.prestige.emc.WorldEmc;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.material.Fluid;
 import net.minecraft.world.level.material.Fluids;
 import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.fluids.FluidStack;
@@ -25,9 +27,9 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
  * The EMC barrel's fluid side, driven through its fluid handler capability and by using the block with a bucket (the
  * EMC intake fills the world balance where a test needs it).
  * Fluid values come from the GameTest-only datapack file ({@link FluidEmcGameTests}): lava is worth 1500 per 1000 mB
- * (1.5 EMC per mB), water is unmapped. Balances are compared in thousandths of an EMC (whole balance plus the world's
- * fractional EMC), since a mB of lava is worth a fraction. Each test has its own batch, as in
- * {@link EmcBarrelGameTests}.
+ * (1.5 EMC per mB), water is listed at 0 (a free fluid, handed out without limit or Knowledge). Balances are compared
+ * in thousandths of an EMC (whole balance plus the world's fractional EMC), since a mB of lava is worth a fraction.
+ * Each test has its own batch, as in {@link EmcBarrelGameTests}.
  */
 @GameTestHolder(McIncrementalPrestige.MODID)
 @PrefixGameTestTemplate(false)
@@ -99,16 +101,18 @@ public class EmcBarrelFluidGameTests {
     }
 
     @GameTest(template = GameTests.EMPTY_TEMPLATE, batch = "emc_barrel_fluid_configure")
-    public static void onlyLearnedFluidsWithAValueCanBeConfigured(GameTestHelper helper) {
+    public static void onlyLearnedFluidsWithAValueOrFreeFluidsCanBeConfigured(GameTestHelper helper) {
         MinecraftServer server = helper.getLevel().getServer();
         IFluidHandler barrel = placeBarrel(helper);
         EmcBarrelGameTests.withBalance(server, BigInteger.valueOf(1_000_000), () -> {
-            // Water has no fluid EMC value, so it can't be configured even once learned.
-            WorldEmc.learnFluid(server, Fluids.WATER);
-            EmcBarrelGameTests.configure(helper, Items.WATER_BUCKET);
-            helper.assertTrue(barrel(helper).configuredFluid() == null, "Unmapped water must not be configured");
-            helper.assertTrue(barrel.drain(1000, FluidAction.EXECUTE).isEmpty(), "No water should come out");
-            WorldEmc.forgetFluid(server, Fluids.WATER);
+            // An unlisted fluid with no value can't be configured, even once learned.
+            Fluid valueless = FluidEmcGameTests.unlistedValuelessFluid(helper);
+            WorldEmc.learnFluid(server, valueless);
+            helper.assertFalse(barrel(helper).configureFluid(valueless), "Valueless " + BuiltInRegistries.FLUID.getKey(valueless)
+                    + " must not be configured");
+            helper.assertTrue(barrel(helper).configuredFluid() == null && barrel.drain(1000, FluidAction.EXECUTE).isEmpty(),
+                    "No valueless fluid should come out");
+            WorldEmc.forgetFluid(server, valueless);
 
             WorldEmc.forgetFluid(server, Fluids.LAVA);
             EmcBarrelGameTests.configure(helper, Items.LAVA_BUCKET);
@@ -133,6 +137,38 @@ public class EmcBarrelFluidGameTests {
             EmcBarrelGameTests.configure(helper, Items.COAL);
             helper.assertTrue(barrel(helper).configuredFluid() == null && barrel.drain(1000, FluidAction.EXECUTE).isEmpty(),
                     "Configuring coal should clear the fluid");
+        });
+        helper.succeed();
+    }
+
+    /**
+     * Water is listed at 0, a free fluid: the barrel takes it without Knowledge (the EMC intake refuses water, so it can
+     * never be discovered) and hands out as much as asked, debiting nothing, even with the world balance at 0.
+     */
+    @GameTest(template = GameTests.EMPTY_TEMPLATE, batch = "emc_barrel_fluid_free")
+    public static void freeWaterIsHandedOutWithoutKnowledgeOrEmc(GameTestHelper helper) {
+        MinecraftServer server = helper.getLevel().getServer();
+        IFluidHandler barrel = placeBarrel(helper);
+        WorldEmc.forgetFluid(server, Fluids.WATER);
+        EmcBarrelGameTests.withBalance(server, BigInteger.ZERO, () -> {
+            BigInteger before = milliBalance(server);
+            EmcBarrelGameTests.configure(helper, Items.WATER_BUCKET);
+            helper.assertTrue(barrel(helper).configuredFluid() == Fluids.WATER, "Free water should be configured without Knowledge");
+
+            FluidStack shown = barrel.getFluidInTank(0);
+            helper.assertTrue(shown.is(Fluids.WATER) && shown.getAmount() == Integer.MAX_VALUE,
+                    "Tank should show " + Integer.MAX_VALUE + " mB of water with the balance at 0, shows " + shown);
+            FluidStack simulated = barrel.drain(new FluidStack(Fluids.WATER, 5000), FluidAction.SIMULATE);
+            helper.assertTrue(simulated.is(Fluids.WATER) && simulated.getAmount() == 5000, "Simulated drain should offer 5000 mB, got " + simulated);
+
+            FluidStack drained = barrel.drain(new FluidStack(Fluids.WATER, 5000), FluidAction.EXECUTE);
+            helper.assertTrue(drained.is(Fluids.WATER) && drained.getAmount() == 5000, "Drain should hand out 5000 mB of water, got " + drained);
+            FluidStack more = barrel.drain(Integer.MAX_VALUE, FluidAction.EXECUTE);
+            helper.assertTrue(more.is(Fluids.WATER) && more.getAmount() == Integer.MAX_VALUE, "Water never runs out, got " + more);
+            assertMilliDelta(helper, server, before, 0, "after draining free water");
+            helper.assertFalse(WorldEmc.knowsFluid(server, Fluids.WATER), "Handing out water doesn't learn it");
+            helper.assertTrue(barrel.drain(new FluidStack(Fluids.LAVA, 100), FluidAction.EXECUTE).isEmpty(),
+                    "Draining a fluid other than the configured one should give nothing");
         });
         helper.succeed();
     }

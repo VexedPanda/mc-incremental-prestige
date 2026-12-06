@@ -28,7 +28,7 @@ import net.neoforged.neoforge.items.IItemHandler;
 /**
  * The EMC intake, driven the way pipes and players drive it: a hopper, its item and fluid handler capabilities, and
  * using the block with an item or a bucket. Fluid values come from the GameTest-only datapack file (lava 1500 per
- * 1000 mB, water unmapped). Each test has its own batch, as in {@link EmcBarrelGameTests}: the world balance is global.
+ * 1000 mB, water 0). Each test has its own batch, as in {@link EmcBarrelGameTests}: the world balance is global.
  */
 @GameTestHolder(McIncrementalPrestige.MODID)
 @PrefixGameTestTemplate(false)

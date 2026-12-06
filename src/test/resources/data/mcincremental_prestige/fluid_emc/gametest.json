@@ -1,7 +1,8 @@
 {
-  "comment": "GameTest-only fluid EMC values (never in the jar). Lava's value is not a multiple of 1000, so a mB of lava is worth a fraction of an EMC. Water is deliberately unlisted (worth 0).",
+  "comment": "GameTest-only fluid EMC values (never in the jar). Lava's value is not a multiple of 1000, so a mB of lava is worth a fraction of an EMC. Water is listed at 0, as in the Pack: a free fluid, which the EMC barrel hands out without limit.",
   "emc_per_1000_mb": {
     "minecraft:lava": 1500,
+    "minecraft:water": 0,
     "mcincremental_prestige:not_a_fluid": 7
   }
 }

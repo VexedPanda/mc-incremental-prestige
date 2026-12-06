@@ -47,6 +47,9 @@ import net.neoforged.neoforge.event.AddReloadListenerEvent;
  * use the same value the recipes cost it at. ProjectE rounds it down to a whole EMC per 1000 mB, so a tank can differ
  * from the exact recipe cost by under 1 EMC per 1000 mB. An unlisted fluid with no derived value is worth 0.
  *
+ * <p>A fluid listed at 0 is a <em>free fluid</em> ({@link #isFree}): also worth 0, but the EMC barrel hands it out
+ * without limit or Knowledge, since getting it costs nothing anyway (water, from an infinite source).
+ *
  * <p>An mB of a fluid is usually worth a fraction of an EMC; {@link #milliValue} gives exact values in thousandths of
  * an EMC, which {@link WorldEmc#addFluidEmc}/{@link WorldEmc#removeFluidEmc} bank without loss.
  */
@@ -88,6 +91,17 @@ public final class FluidEmc {
     /** Whether {@code fluid} has a (non-zero) EMC value. */
     public static boolean hasValue(Fluid fluid) {
         return valuePerBucket(fluid) > 0;
+    }
+
+    /**
+     * Whether {@code fluid} (flowing fluids count as their source) is a free fluid: one a datapack lists explicitly at 0,
+     * like water in the Pack. A free fluid is worth nothing, so the EMC intake refuses it and it is never discovered,
+     * but the EMC barrel hands it out without limit, needing no Knowledge and debiting no EMC. An unlisted fluid with no
+     * value is not free: it is just valueless.
+     */
+    public static boolean isFree(Fluid fluid) {
+        OptionalLong listed = listedValuePerBucket(fluid);
+        return listed.isPresent() && listed.getAsLong() == 0;
     }
 
     /** Exact EMC value of {@code mB} millibuckets of {@code fluid}, in thousandths of an EMC ({@code mB × value}). */

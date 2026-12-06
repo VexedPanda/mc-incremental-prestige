@@ -48,7 +48,8 @@ public class EmcBarrelBlock extends BaseEntityBlock {
 
     /**
      * Right-click holding a learned item to configure the barrel to it; the held item is not used up. An item holding a
-     * fluid (a filled bucket, a tank) configures the barrel to that fluid instead, never to the item itself.
+     * fluid (a filled bucket, a tank) configures the barrel to that fluid instead, never to the item itself; a free fluid
+     * such as water needs no Knowledge ({@link EmcBarrelBlockEntity#configureFluid}).
      */
     @Override
     protected ItemInteractionResult useItemOn(ItemStack stack, BlockState state, Level level, BlockPos pos, Player player,
