@@ -47,7 +47,7 @@ public class StartingItemsGameTests {
                     helper.assertTrue(count(player, tablet()) == 1, "A new player should hold one tablet, got " + count(player, tablet()));
                     helper.assertTrue(WorldEmc.balance(server).equals(before),
                             "The first tablet should be free: balance " + before + " became " + WorldEmc.balance(server));
-                    helper.assertTrue(args(messages, StartingItems.BOUGHT_KEY) == null && args(messages, StartingItems.CANT_AFFORD_KEY) == null,
+                    helper.assertTrue(args(messages, StartingItems.BOUGHT_KEY) == null && args(messages, StartingItems.BOUGHT_SHORT_KEY) == null,
                             "A free tablet needs no message, got " + messages);
                     player.discard();
                 })
@@ -84,29 +84,28 @@ public class StartingItemsGameTests {
     }
 
     @GameTest(template = GameTests.EMPTY_TEMPLATE, batch = "starting_items_cant_afford", timeoutTicks = 400)
-    public static void aReturningPlayerGetsNoTabletWhenTheBalanceCantPay(GameTestHelper helper) {
+    public static void whenTheBalanceCantPayAReturningPlayerGetsATabletForAllOfIt(GameTestHelper helper) {
         GameTests.rebuildEmcMap(helper);
         helper.startSequence()
                 .thenWaitUntil(() -> GameTests.assertEmcMapBuilt(helper))
                 .thenExecute(() -> {
                     MinecraftServer server = helper.getLevel().getServer();
-                    BigInteger short_ = tabletCost(helper).subtract(BigInteger.ONE);
+                    BigInteger cost = tabletCost(helper);
+                    BigInteger short_ = cost.subtract(BigInteger.ONE);
                     BigInteger saved = EmcBarrelPushGameTests.setBalance(server, short_);
                     try {
                         ServerPlayer player = GameTests.joinedPlayer(helper, "broke");
                         player.getInventory().clearContent();
                         List<Component> messages = new ArrayList<>();
                         player = rejoin(helper, player, messages);
-                        helper.assertTrue(count(player, tablet()) == 0, "No tablet when the balance can't pay, got " + count(player, tablet()));
-                        helper.assertTrue(WorldEmc.balance(server).equals(short_), "The balance should be untouched, got " + WorldEmc.balance(server));
-                        helper.assertTrue(args(messages, StartingItems.CANT_AFFORD_KEY) != null,
-                                "The player should be told what a tablet costs, got " + messages);
-
-                        // Once the balance can pay, the next join buys it.
-                        WorldEmc.addEmc(server, BigInteger.ONE);
-                        player = rejoin(helper, player, new ArrayList<>());
-                        helper.assertTrue(count(player, tablet()) == 1 && WorldEmc.balance(server).signum() == 0,
-                                "The next join should buy the tablet, got " + count(player, tablet()) + " and balance " + WorldEmc.balance(server));
+                        helper.assertTrue(count(player, tablet()) == 1,
+                                "The tablet should be given even when the balance can't pay, got " + count(player, tablet()));
+                        helper.assertTrue(WorldEmc.balance(server).signum() == 0,
+                                "The balance should drop to 0, got " + WorldEmc.balance(server));
+                        Object[] args = args(messages, StartingItems.BOUGHT_SHORT_KEY);
+                        helper.assertTrue(args != null && List.of(args).equals(
+                                        List.of(tablet().getDescription().getString(), short_.toString(), cost.toString())),
+                                "The player should be told the tablet, what was paid and its cost, got " + messages);
                         player.discard();
                     } finally {
                         EmcBarrelPushGameTests.setBalance(server, saved);

@@ -28,7 +28,7 @@ import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
  * replacement is bought from the world's EMC balance at its EMC value, and the player is told what it cost. One left
  * in the Run area or an ender chest is credited by the Prestige sweep and bought back by the top-up that follows, so
  * the round trip costs nothing; one burnt or put in an EMC intake was already credited. If the balance can't pay, the
- * item is not given and the player is told what it costs; the next top-up tries again. A player holding one of an
+ * item is still given, for all the balance there is (it drops to 0), and the player is told so. A player holding one of an
  * item's substitutes ({@link Config#STARTING_ITEM_SUBSTITUTES}, by default the Crafting Transmutation Tablet for the
  * Transmutation Tablet) counts as holding it. Server thread only.
  */
@@ -64,8 +64,12 @@ public final class StartingItems {
                 player.sendSystemMessage(Component.translatable(BOUGHT_KEY, name, cost.toString(),
                         WorldEmc.balance(server).toString()));
             } else {
-                player.sendSystemMessage(Component.translatable(CANT_AFFORD_KEY, stack.getHoverName(), cost.toString(),
-                        WorldEmc.balance(server).toString()));
+                // The balance can't pay: the player still gets one, for all the balance there is.
+                BigInteger paid = WorldEmc.balance(server);
+                WorldEmc.removeEmc(server, paid);
+                Component name = stack.getHoverName();
+                player.getInventory().placeItemBackInInventory(stack);
+                player.sendSystemMessage(Component.translatable(BOUGHT_SHORT_KEY, name, paid.toString(), cost.toString()));
             }
         }
         data.markFreeItemsGiven(player.getUUID());
@@ -73,8 +77,8 @@ public final class StartingItems {
 
     /** Sent when a replacement is bought: the item, its cost and the balance left. */
     public static final String BOUGHT_KEY = McIncrementalPrestige.MODID + ".starting_items.bought";
-    /** Sent when the balance can't pay for a replacement: the item, its cost and the balance. */
-    public static final String CANT_AFFORD_KEY = McIncrementalPrestige.MODID + ".starting_items.cant_afford";
+    /** Sent when the balance couldn't pay for a replacement, so it took all of it: the item, what was paid, its cost. */
+    public static final String BOUGHT_SHORT_KEY = McIncrementalPrestige.MODID + ".starting_items.bought_short";
 
     /** Whether the player holds the item, or one of its substitutes, anywhere in their inventory, armour or offhand. */
     private static boolean holds(ServerPlayer player, Item item) {
