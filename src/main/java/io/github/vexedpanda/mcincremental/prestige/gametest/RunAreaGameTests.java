@@ -3,6 +3,8 @@ package io.github.vexedpanda.mcincremental.prestige.gametest;
 import io.github.vexedpanda.mcincremental.prestige.McIncrementalPrestige;
 import io.github.vexedpanda.mcincremental.prestige.run.RunArea;
 import io.github.vexedpanda.mcincremental.prestige.run.RunAreaConfig;
+import io.github.vexedpanda.mcincremental.prestige.run.OverworldRules;
+import io.github.vexedpanda.mcincremental.prestige.run.SpawnSearch;
 import io.github.vexedpanda.mcincremental.prestige.run.RunAreas;
 import io.github.vexedpanda.mcincremental.prestige.sweep.RunSnapshots;
 import net.minecraft.gametest.framework.GameTest;
@@ -105,10 +107,10 @@ public class RunAreaGameTests {
     public static void oceanBiomesCountAsOcean(GameTestHelper helper) {
         var biomes = helper.getLevel().registryAccess().registryOrThrow(net.minecraft.core.registries.Registries.BIOME);
         for (var key : java.util.List.of(Biomes.OCEAN, Biomes.DEEP_OCEAN, Biomes.WARM_OCEAN, Biomes.DEEP_FROZEN_OCEAN)) {
-            helper.assertTrue(RunAreas.isOcean(biomes.getHolderOrThrow(key)), key.location() + " should count as ocean");
+            helper.assertTrue(OverworldRules.isOcean(biomes.getHolderOrThrow(key)), key.location() + " should count as ocean");
         }
         for (var key : java.util.List.of(Biomes.PLAINS, Biomes.BEACH, Biomes.RIVER, Biomes.MUSHROOM_FIELDS)) {
-            helper.assertFalse(RunAreas.isOcean(biomes.getHolderOrThrow(key)), key.location() + " should not count as ocean");
+            helper.assertFalse(OverworldRules.isOcean(biomes.getHolderOrThrow(key)), key.location() + " should not count as ocean");
         }
         helper.succeed();
     }
@@ -132,7 +134,7 @@ public class RunAreaGameTests {
                 }
             }
             try {
-                BlockPos spawn = RunAreas.spawnPoint(level, area);
+                BlockPos spawn = SpawnSearch.spawnPoint(level, area);
                 assertSafe(helper, level, spawn);
                 // Standing on something above the pool (an earlier test's structure block) is fine; on it isn't.
                 helper.assertFalse(Math.abs(spawn.getX() - mx) <= 2 && Math.abs(spawn.getZ() - mz) <= 2

@@ -21,8 +21,11 @@ import io.github.vexedpanda.mcincremental.prestige.preview.AreaLoad;
 import io.github.vexedpanda.mcincremental.prestige.preview.CandidatePreview;
 import io.github.vexedpanda.mcincremental.prestige.preview.NewBlocks;
 import io.github.vexedpanda.mcincremental.prestige.preview.NewOres;
+import io.github.vexedpanda.mcincremental.prestige.run.CandidatePicker;
 import io.github.vexedpanda.mcincremental.prestige.run.RunArea;
+import io.github.vexedpanda.mcincremental.prestige.run.RunAreaSearch;
 import io.github.vexedpanda.mcincremental.prestige.run.RunAreas;
+import io.github.vexedpanda.mcincremental.prestige.run.RunDimensionRules;
 import net.minecraft.core.HolderSet;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
@@ -128,7 +131,7 @@ public final class CandidateSearch {
     private static final Planned PLANNING = new Planned(-1, null);
 
     /** A pick of areas for these slots, in progress. */
-    private record PendingPick(List<Integer> slots, RunAreas.Picker picker) {}
+    private record PendingPick(List<Integer> slots, CandidatePicker picker) {}
 
     private static final BooleanSupplier NEVER = () -> false;
 
@@ -568,7 +571,7 @@ public final class CandidateSearch {
      * NewOres#anyLeft}) and none of the first areas has an undiscovered block. Biased towards a Nether fortress
      * (ADR-0008, the End's gate needs Blaze Powder): while the world's Knowledge lacks Blaze Powder, one Nether
      * candidate without a fortress (one offering nothing new if there is one, else the last) is replaced, within the
-     * same extra areas, by an area placed on a located fortress start ({@link RunAreas#nearStructure}), until a
+     * same extra areas, by an area placed on a located fortress start ({@link RunAreaSearch#nearStructure}), until a
      * candidate's preview lists a fortress. Replacements are planned in batches and previewed before the rules are
      * checked again.
      */
@@ -606,6 +609,11 @@ public final class CandidateSearch {
             ServerLevel level = RunAreas.level(server, dimension);
             this.newOres = NewOres.of(level);
             this.fortress = fortressBias(server, level);
+        }
+
+        /** What this dimension's picks work from: its random, and every area tried so far (copied by each pick). */
+        RunAreaSearch search(MinecraftServer server) {
+            return new RunAreaSearch(server, dimension, random, tried);
         }
 
         /** Fills the slots with saved candidates; a dimension whose slots are all filled is done. */
@@ -647,7 +655,7 @@ public final class CandidateSearch {
          */
         void fill(MinecraftServer server, int slot, RunArea area, CandidatePreview preview, boolean timedOut, boolean foreground) {
             slots[slot] = new CandidateArea(area, mark(server, preview));
-            breaksRules[slot] = timedOut && !RunAreas.meetsRules(server, area);
+            breaksRules[slot] = timedOut && !RunDimensionRules.meetsRules(server, area);
             previewed++;
             if (hasUnfilled() || !queue.isEmpty() || pending != null) return;
             if (!wantsReplacements()) done = true;
@@ -742,8 +750,8 @@ public final class CandidateSearch {
                 List<Integer> open = new ArrayList<>();
                 for (int i = 0; i < slots.length; i++) if (slots[i] == null) open.add(i);
                 pending = new PendingPick(open, timedOut
-                        ? RunAreas.plainPicker(server, dimension, open.size(), random, tried)
-                        : RunAreas.picker(server, dimension, open.size(), random, tried));
+                        ? search(server).plainPicker(open.size())
+                        : search(server).picker(open.size()));
             } else if (timedOut) {
                 pending.picker().dropCentreCheck();
             }
@@ -785,7 +793,7 @@ public final class CandidateSearch {
             int budget = CandidateAreas.COUNT + CandidateAreas.MAX_EXTRA_AREAS - tried.size();
             if (budget <= 0 || replace.isEmpty() && !seekFortress) return null;
             if (seekFortress) {
-                Optional<RunArea> near = RunAreas.nearStructure(server, dimension, random, tried, fortress.get());
+                Optional<RunArea> near = search(server).nearStructure(fortress.get());
                 if (near.isPresent()) {
                     // In place of a surplus candidate offering nothing new if there is one, so both rules gain.
                     int slot = replace.isEmpty() ? lastNothingNewOrLast() : replace.removeFirst();
@@ -802,7 +810,7 @@ public final class CandidateSearch {
             int extra = Math.min(replace.size(), budget);
             if (extra > 0) {
                 pending = new PendingPick(List.copyOf(replace.subList(0, extra)),
-                        RunAreas.picker(server, dimension, extra, random, tried));
+                        search(server).picker(extra));
                 advancePending(stop);
             }
             if (!queue.isEmpty()) return queue.poll();
@@ -833,12 +841,14 @@ public final class CandidateSearch {
     /** The Nether fortress structure. */
     private static final ResourceKey<Structure> FORTRESS = BuiltinStructures.FORTRESS;
 
-    /** The fortress to seek in {@code level}: in the Nether, while Knowledge lacks Blaze Powder; otherwise none. */
+    /**
+     * The fortress to seek in {@code level}: its dimension's structure bias ({@link RunDimensionRules#structureBias}:
+     * the Nether's fortress), while Knowledge lacks Blaze Powder; otherwise none.
+     */
     private static Optional<HolderSet<Structure>> fortressBias(MinecraftServer server, ServerLevel level) {
-        if (!level.dimension().equals(Level.NETHER) || WorldEmc.knows(server, new ItemStack(Items.BLAZE_POWDER))) {
-            return Optional.empty();
-        }
-        return level.registryAccess().registryOrThrow(Registries.STRUCTURE).getHolder(FORTRESS).map(HolderSet::direct);
+        Optional<ResourceKey<Structure>> bias = RunDimensionRules.of(level).structureBias();
+        if (bias.isEmpty() || WorldEmc.knows(server, new ItemStack(Items.BLAZE_POWDER))) return Optional.empty();
+        return level.registryAccess().registryOrThrow(Registries.STRUCTURE).getHolder(bias.get()).map(HolderSet::direct);
     }
 
     private static boolean hasFortress(@Nullable CandidateArea candidate) {

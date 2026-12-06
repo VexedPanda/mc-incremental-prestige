@@ -16,6 +16,9 @@ import io.github.vexedpanda.mcincremental.prestige.gate.DimensionGates;
 import io.github.vexedpanda.mcincremental.prestige.network.CandidatesPayload;
 import io.github.vexedpanda.mcincremental.prestige.run.RunArea;
 import io.github.vexedpanda.mcincremental.prestige.run.RunAreaConfig;
+import io.github.vexedpanda.mcincremental.prestige.run.EndRules;
+import io.github.vexedpanda.mcincremental.prestige.run.RunAreaSearch;
+import io.github.vexedpanda.mcincremental.prestige.run.SpawnSearch;
 import io.github.vexedpanda.mcincremental.prestige.run.RunAreas;
 import io.github.vexedpanda.mcincremental.prestige.run.RunDimensionLock;
 import io.github.vexedpanda.mcincremental.prestige.sweep.RunSnapshots;
@@ -79,7 +82,7 @@ public class EndRunGameTests {
             // the outer-island one.
             picked.addAll(RunAreas.candidates(server, Level.END, 3, c -> true));
             // Once the budget is spent: distance only, still never the main island.
-            picked.addAll(RunAreas.plainCandidates(server, Level.END, 3, CandidateAreas.pickingRandom(server.overworld()), List.of()));
+            picked.addAll(new RunAreaSearch(server, Level.END, CandidateAreas.pickingRandom(server.overworld()), List.of()).plainCandidates(3));
             // Also from a start just inside the boundary.
             RunAreas.replaceVisited(server, List.of(new RunArea(Level.OVERWORLD, new ChunkPos(30, -20), 1)));
             picked.addAll(RunAreas.candidates(server, Level.END, 6, c -> false));
@@ -117,7 +120,7 @@ public class EndRunGameTests {
         // Every area void: the land rule is dropped rather than offering nothing (the outer-island one stays).
         List<RunArea> fallback = RunAreas.candidates(server, Level.END, 1, c -> true);
         helper.assertTrue(fallback.size() == 1 && fallback.getFirst().dimension().equals(Level.END)
-                        && !RunAreas.isOnEndMainIsland(fallback.getFirst()),
+                        && !EndRules.isOnEndMainIsland(fallback.getFirst()),
                 "With every area unsuitable, an outer-island End area should still be found, got " + fallback);
         helper.succeed();
     }
@@ -134,7 +137,7 @@ public class EndRunGameTests {
         for (int i = 0; i < 400 && (land == null || empty == null); i++) {
             RunArea area = new RunArea(Level.END, new ChunkPos(90 + 3 * (i % 20), -30 + 3 * (i / 20)), radius);
             long start = System.nanoTime();
-            double share = RunAreas.endLandShare(end, area);
+            double share = EndRules.endLandShare(end, area);
             nanos += System.nanoTime() - start;
             checked++;
             if (share >= 0.5 && land == null) land = area;
@@ -143,10 +146,10 @@ public class EndRunGameTests {
         McIncrementalPrestige.LOGGER.info("End land check: {} areas in {} ms", checked, nanos / 1_000_000);
         helper.assertTrue(land != null && empty != null, "The outer End should have both land and void areas, got " + land + ", " + empty);
         double landShare = generatedLandShare(end, land);
-        helper.assertTrue(landShare >= RunAreas.END_MIN_LAND_SHARE,
+        helper.assertTrue(landShare >= EndRules.END_MIN_LAND_SHARE,
                 "Area " + land.centre() + " counts as mostly land, so its generated columns should be at least 25% land, got " + landShare);
         double emptyShare = generatedLandShare(end, empty);
-        helper.assertTrue(emptyShare < RunAreas.END_MIN_LAND_SHARE,
+        helper.assertTrue(emptyShare < EndRules.END_MIN_LAND_SHARE,
                 "Area " + empty.centre() + " counts as void, so its generated columns should be under 25% land, got " + emptyShare);
         helper.succeed();
     }
@@ -164,7 +167,7 @@ public class EndRunGameTests {
                 for (RunArea area : RunAreas.candidates(server, Level.END, 3, RandomSource.create(seed), List.of())) {
                     double share = generatedLandShare(end, area);
                     least = Math.min(least, share);
-                    helper.assertTrue(share >= RunAreas.END_MIN_LAND_SHARE - 0.03,
+                    helper.assertTrue(share >= EndRules.END_MIN_LAND_SHARE - 0.03,
                             "End candidate " + area.centre() + " should hold at least 25% land, got " + share);
                 }
             }
@@ -190,7 +193,7 @@ public class EndRunGameTests {
                             "With both gates open, the Overworld, the Nether then the End should offer candidates, got " + groups.keySet());
                     helper.assertTrue(groups.get(Level.END).size() == 3, "The End should offer 3 candidates, got " + groups.get(Level.END));
                     RunArea area = groups.get(Level.END).getFirst().area();
-                    helper.assertTrue(area.dimension().equals(Level.END) && !RunAreas.isOnEndMainIsland(area),
+                    helper.assertTrue(area.dimension().equals(Level.END) && !EndRules.isOnEndMainIsland(area),
                             "An End candidate should be an outer-island End area, got " + area);
                     helper.assertTrue(CandidateAreas.offered(server).get(6).area().equals(area),
                             "The End's candidates should be numbered 7-9, after the Nether's");
@@ -252,10 +255,10 @@ public class EndRunGameTests {
         RunArea empty = null;
         for (int i = 0; i < 400 && empty == null; i++) {
             RunArea area = new RunArea(Level.END, new ChunkPos(-120 - 3 * (i % 20), 90 + 3 * (i / 20)), radius);
-            if (RunAreas.endLandShare(end, area) == 0 && generatedLandShare(end, area) == 0) empty = area;
+            if (EndRules.endLandShare(end, area) == 0 && generatedLandShare(end, area) == 0) empty = area;
         }
         helper.assertTrue(empty != null, "The outer End should have an area with no land");
-        BlockPos feet = RunAreas.spawnPoint(end, empty);
+        BlockPos feet = SpawnSearch.spawnPoint(end, empty);
         try {
             helper.assertTrue(empty.contains(feet) && feet.getY() == 64,
                     "With no land, the spawn should be a platform at y 64 in the area " + empty + ", got " + feet);
@@ -267,7 +270,7 @@ public class EndRunGameTests {
                 }
             }
             assertSafe(helper, end, feet);
-            helper.assertTrue(RunAreas.spawnPoint(end, empty).equals(feet), "Finding the spawn again should give the same platform");
+            helper.assertTrue(SpawnSearch.spawnPoint(end, empty).equals(feet), "Finding the spawn again should give the same platform");
         } finally {
             for (int dx = -1; dx <= 1; dx++) {
                 for (int dz = -1; dz <= 1; dz++) end.setBlockAndUpdate(feet.offset(dx, -1, dz), Blocks.AIR.defaultBlockState());
@@ -289,7 +292,7 @@ public class EndRunGameTests {
                     RunArea area = RunAreas.current(server).orElseThrow();
                     helper.assertTrue(area.dimension().equals(Level.END), "Candidate 7 should start an End Run, got " + area);
                     ServerLevel end = server.getLevel(Level.END);
-                    BlockPos placed = RunAreas.spawnPoint(end, area);
+                    BlockPos placed = SpawnSearch.spawnPoint(end, area);
                     end.setBlockAndUpdate(placed, Blocks.DIAMOND_BLOCK.defaultBlockState());
                     BigInteger before = WorldEmc.balance(server);
 

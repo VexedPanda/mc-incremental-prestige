@@ -19,6 +19,11 @@ import io.github.vexedpanda.mcincremental.prestige.gate.DimensionGates;
 import io.github.vexedpanda.mcincremental.prestige.network.CandidatesPayload;
 import io.github.vexedpanda.mcincremental.prestige.run.RunArea;
 import io.github.vexedpanda.mcincremental.prestige.run.RunAreaConfig;
+import io.github.vexedpanda.mcincremental.prestige.run.CandidatePicker;
+import io.github.vexedpanda.mcincremental.prestige.run.NetherRules;
+import io.github.vexedpanda.mcincremental.prestige.run.RunAreaSearch;
+import io.github.vexedpanda.mcincremental.prestige.run.SpawnSearch;
+import io.github.vexedpanda.mcincremental.prestige.run.StructureSearch;
 import io.github.vexedpanda.mcincremental.prestige.run.RunAreas;
 import io.github.vexedpanda.mcincremental.prestige.sweep.RunSnapshots;
 import net.minecraft.core.BlockPos;
@@ -184,7 +189,7 @@ public class NetherRunGameTests {
                     RunArea area = RunAreas.current(server).orElseThrow();
                     helper.assertTrue(area.dimension().equals(Level.NETHER), "Candidate 4 should start a Nether Run, got " + area);
                     ServerLevel nether = server.getLevel(Level.NETHER);
-                    BlockPos placed = RunAreas.spawnPoint(nether, area);
+                    BlockPos placed = SpawnSearch.spawnPoint(nether, area);
                     nether.setBlockAndUpdate(placed, Blocks.DIAMOND_BLOCK.defaultBlockState());
                     BigInteger before = WorldEmc.balance(server);
 
@@ -286,7 +291,7 @@ public class NetherRunGameTests {
         MinecraftServer server = helper.getLevel().getServer();
         // The real Nether, with its real lava-sea rule: some attempts fail it, so the pick takes more than 3 attempts.
         List<RunArea> inOneGo = RunAreas.candidates(server, Level.NETHER, 3, RandomSource.create(4242), List.of());
-        RunAreas.Picker picker = RunAreas.picker(server, Level.NETHER, 3, RandomSource.create(4242), List.of());
+        CandidatePicker picker = new RunAreaSearch(server, Level.NETHER, RandomSource.create(4242), List.of()).picker(3);
         int steps = 1;
         while (!picker.advance(() -> true)) steps++;
         helper.assertTrue(picker.picked().equals(inOneGo),
@@ -302,7 +307,7 @@ public class NetherRunGameTests {
         // The check reads only the generator's noise, so searching is cheap; the generated chunk is the oracle.
         for (int i = 0; i < 400 && (sea == null || ground == null); i++) {
             ChunkPos chunk = new ChunkPos(6 * (i % 20) - 60, 6 * (i / 20) - 60);
-            if (RunAreas.isLavaSeaCentred(nether, chunk)) {
+            if (NetherRules.isLavaSeaCentred(nether, chunk)) {
                 if (sea == null) sea = chunk;
             } else if (ground == null) {
                 ground = chunk;
@@ -322,8 +327,8 @@ public class NetherRunGameTests {
         MinecraftServer server = helper.getLevel().getServer();
         List<Runnable> undo = new ArrayList<>();
         int[] located = {0};
-        RunAreas.StructureLocator locator = fortressLocator(helper, located, undo);
-        withNetherRunRestored(helper, () -> RunAreas.withStructureLocator(locator, () -> {
+        StructureSearch.StructureLocator locator = fortressLocator(helper, located, undo);
+        withNetherRunRestored(helper, () -> StructureSearch.withStructureLocator(locator, () -> {
             try {
                 GameTests.withKnowledge(server, List.of(), () -> CandidateAreaGameTests.reRoll(helper, 2301));
 
@@ -350,7 +355,7 @@ public class NetherRunGameTests {
      * at the point asked about, as worldgen would (a start, and the chunk's reference to it), and finds it there,
      * counting its searches in {@code located} and adding what removes each start to {@code undo}.
      */
-    private static RunAreas.StructureLocator fortressLocator(GameTestHelper helper, int[] located, List<Runnable> undo) {
+    private static StructureSearch.StructureLocator fortressLocator(GameTestHelper helper, int[] located, List<Runnable> undo) {
         Structure fortress = helper.getLevel().getServer().registryAccess().registryOrThrow(Registries.STRUCTURE)
                 .getOrThrow(BuiltinStructures.FORTRESS);
         return (level, structures, from) -> {
@@ -378,8 +383,8 @@ public class NetherRunGameTests {
         MinecraftServer server = helper.getLevel().getServer();
         List<Runnable> undo = new ArrayList<>();
         int[] located = {0};
-        RunAreas.StructureLocator locator = fortressLocator(helper, located, undo);
-        withNetherRunRestored(helper, () -> RunAreas.withStructureLocator(locator, () -> {
+        StructureSearch.StructureLocator locator = fortressLocator(helper, located, undo);
+        withNetherRunRestored(helper, () -> StructureSearch.withStructureLocator(locator, () -> {
             try {
                 // Blaze Powder known when the search starts: no fortress sought. Cancelled at once, so the search is
                 // parked with nothing previewed.

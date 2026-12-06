@@ -10,6 +10,7 @@ import io.github.vexedpanda.mcincremental.prestige.barrel.EmcBarrels;
 import io.github.vexedpanda.mcincremental.prestige.intake.EmcIntakes;
 import io.github.vexedpanda.mcincremental.prestige.emc.WorldEmc;
 import io.github.vexedpanda.mcincremental.prestige.run.RunArea;
+import io.github.vexedpanda.mcincremental.prestige.run.SpawnSearch;
 import io.github.vexedpanda.mcincremental.prestige.run.RunAreas;
 import io.github.vexedpanda.mcincremental.prestige.sweep.RunSnapshots;
 import moze_intel.projecte.api.proxy.IEMCProxy;
@@ -495,7 +496,7 @@ public class PrestigeSweepGameTests {
 
     /** The first air block above the surface at the middle of the Run area. */
     static BlockPos surface(GameTestHelper helper, RunArea area) {
-        return RunAreas.spawnPoint(level(helper), area);
+        return SpawnSearch.spawnPoint(level(helper), area);
     }
 
     static ServerLevel level(GameTestHelper helper) {
