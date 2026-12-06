@@ -10,7 +10,8 @@ import net.neoforged.neoforge.fluids.capability.IFluidHandler;
  * What pipes and machines see of an EMC barrel's fluid side; the fluid twin of {@link EmcBarrelItemHandler}. One tank
  * holding the configured fluid, as many mB as the world's balance pays for. Draining debits the fluid's EMC value
  * from the world balance, exactly (fractions of an EMC come from the world's fractional EMC, see {@link WorldEmc}). It
- * only outputs: every fill is refused.
+ * only outputs: every fill is refused. The barrel's own push into its neighbours
+ * ({@link EmcBarrelBlockEntity#pushToNeighbours()}) drains through it too.
  */
 final class EmcBarrelFluidHandler implements IFluidHandler {
     private final EmcBarrelBlockEntity barrel;

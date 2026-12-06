@@ -1,6 +1,6 @@
 # EMC barrel
 
-Block `mcincremental_prestige:emc_barrel` (pack `GLOSSARY.md`: **EMC barrel**; spec VexedPanda/Mc-incremental#23, ticket #35). It belongs to the world, not a player (pack ADR-0004): every read and write goes through `emc.WorldEmc`, so it works with no player online. It only **outputs** (VexedPanda/Mc-incremental#60): nothing can be piped or put into it. The way into EMC is the EMC intake ([`emc-intake.md`](emc-intake.md)).
+Block `mcincremental_prestige:emc_barrel` (pack `GLOSSARY.md`: **EMC barrel**; spec VexedPanda/Mc-incremental#23, ticket #35). It belongs to the world, not a player (pack ADR-0004): every read and write goes through `emc.WorldEmc`, so it works with no player online. It only **outputs** (VexedPanda/Mc-incremental#60): nothing can be piped or put into it. The way into EMC is the EMC intake ([`emc-intake.md`](emc-intake.md)). It outputs both ways: pipes and machines can pull from it, and it **pushes** its output into its neighbours on its own (see [Pushing](#pushing)).
 
 ## Behaviour
 
@@ -10,6 +10,18 @@ Block `mcincremental_prestige:emc_barrel` (pack `GLOSSARY.md`: **EMC barrel**; s
   - Extraction hands out up to that many and debits each one's EMC value from the world balance. Simulated extraction debits nothing. When the balance can't pay for one, it returns nothing. An item the world no longer knows is not handed out.
   - Every insert is refused and the stack returned whole (`isItemValid` is false), so a hopper or pipe into the barrel keeps its items.
   - Extraction uses ProjectE's EMC value, not its sell value, like the EMC intake, so intake-then-barrel nets zero whatever `covalenceLoss` is set to.
+
+## Pushing
+
+GT pipes and GT machines don't pull: a steam-age player who set the barrel to steam and ran a GT fluid pipe to a steam macerator got nothing. So the barrel feeds its neighbours like a GT machine's auto-output.
+
+- Every `EmcBarrelBlockEntity.PUSH_INTERVAL_TICKS` (4) ticks, on the server, for each of its 6 sides, the barrel looks up the neighbour's `Capabilities.FluidHandler.BLOCK` (configured to a fluid) or `Capabilities.ItemHandler.BLOCK` (configured to an item) on the face touching the barrel, and pushes:
+  - a fluid: as much as the neighbour takes and the world balance pays for (no other limit);
+  - an item: up to one stack per side per push, as many as the neighbour takes and the balance pays for.
+- It goes through the barrel's own handlers: it simulates the neighbour's fill or insert, drains or extracts exactly that much from the barrel's handler (which debits the world balance, fluids through `WorldEmc.removeFluidEmc` with the fractional EMC), then fills or inserts it. So a push pays exactly what a pipe draining the barrel would, to the thousandth of an EMC. If a neighbour then takes less than its simulation promised, the rest is credited back, so no EMC is lost.
+- It never pushes into another EMC barrel or an EMC intake (it would only churn EMC round a loop), and skips neighbours in unloaded chunks.
+- An unconfigured barrel, or one whose output the world no longer knows or the balance can't pay for, pushes nothing. Like everything about the barrel it needs no player online.
+- Tests: `gametest.EmcBarrelPushGameTests` (a chest, a vanilla cauldron, and the refusals) and, with GregTech, `gametest.GregTechBarrelPushGameTests` (a steel drum takes a fractional amount of lava).
 
 ## Recipe (placeholder)
 

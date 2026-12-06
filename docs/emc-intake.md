@@ -1,6 +1,6 @@
 # EMC intake
 
-Block `mcincremental_prestige:emc_intake` (pack `GLOSSARY.md`: **EMC intake**; ticket VexedPanda/Mc-incremental#60). The only automated way into EMC: it converts anything piped or put into it, items and fluids alike, into EMC for the world's balance, and discovers it ([`discovery.md`](discovery.md), pack ADR-0009). Its counterpart, the EMC barrel ([`emc-barrel.md`](emc-barrel.md)), only outputs. Like the barrel it belongs to the world (pack ADR-0004): it goes through `emc.WorldEmc` and works with no player online. It has no settings and stores nothing.
+Block `mcincremental_prestige:emc_intake` (pack `GLOSSARY.md`: **EMC intake**; ticket VexedPanda/Mc-incremental#60). The only automated way into EMC: it converts anything piped or put into it, items and fluids alike, into EMC for the world's balance, and discovers it ([`discovery.md`](discovery.md), pack ADR-0009). Its counterpart, the EMC barrel ([`emc-barrel.md`](emc-barrel.md)), only outputs (and never pushes into an intake). Like the barrel it belongs to the world (pack ADR-0004): it goes through `emc.WorldEmc` and works with no player online. It has no settings and stores nothing.
 
 ## Behaviour
 
