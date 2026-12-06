@@ -6,6 +6,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 import io.github.vexedpanda.mcincremental.prestige.McIncrementalPrestige;
+import io.github.vexedpanda.mcincremental.prestige.controller.CandidateAreas;
 import io.github.vexedpanda.mcincremental.prestige.emc.WorldEmc;
 import io.github.vexedpanda.mcincremental.prestige.gate.DimensionGate;
 import io.github.vexedpanda.mcincremental.prestige.gate.DimensionGates;
@@ -88,10 +89,17 @@ public class DimensionGateGameTests {
                     helper.assertTrue(DimensionGates.isLatched(server, item), item + " should be latched");
                 }
                 assertClosed(helper, Level.END);
-                AdvancementProgress end = progress(helper, player, DimensionGates.END.advancement());
-                helper.assertFalse(end.hasProgress(),
-                        "The End's criteria should wait for the Nether's gate, so its advancement can't complete early: " + end);
+                // Item progress shows at once, but the last criterion waits for the Nether's gate, so "The End
+                // Opens" can't complete while the End is closed.
+                assertEndAtTwoOfThree(helper, player);
                 helper.assertTrue(messages.isEmpty(), "Nothing should be announced, got " + messages);
+                ServerPlayer late = GameTests.joinedPlayer(helper, "pearl_latecomer");
+                try {
+                    PrestigeAdvancements.catchUp(late);
+                    assertEndAtTwoOfThree(helper, late);
+                } finally {
+                    late.discard();
+                }
 
                 WorldEmc.learn(server, new ItemStack(Items.OBSIDIAN));
                 WorldEmc.learn(server, new ItemStack(Items.FLINT_AND_STEEL));
@@ -103,10 +111,9 @@ public class DimensionGateGameTests {
                         "Each opening should be announced once, got " + messages);
                 helper.assertTrue(key(messages.get(0)).equals(DimensionGates.announcementKey(DimensionGates.NETHER, OPENED)),
                         "The Nether should be announced first, got " + messages);
-                // End Runs ship (spec 2 slice 3): the announcement says to pick it, not "a later update".
                 helper.assertTrue(key(messages.get(1)).equals("mcincremental_prestige.gate.opened.minecraft.the_end"),
                         "The End's announcement should say to pick it at the next Prestige, got " + key(messages.get(1)));
-                helper.assertTrue(DimensionGates.offersRuns(server, Level.END), "An open End should be offered for Runs");
+                helper.assertTrue(CandidateAreas.offeredDimensions(server).contains(Level.END), "An open End should be offered for Runs");
             } finally {
                 player.discard();
             }
@@ -137,7 +144,7 @@ public class DimensionGateGameTests {
                 WorldEmc.learn(server, new ItemStack(Items.OBSIDIAN));
                 DimensionGates.check(server);
                 helper.assertTrue(count(messages, DimensionGates.NETHER, OPENED) == 1,
-                        "Relearning should not announce the opening again, got " + messages);
+                        "Discovering them again should not announce the opening again, got " + messages);
             } finally {
                 player.discard();
             }
@@ -293,6 +300,15 @@ public class DimensionGateGameTests {
 
     private static AdvancementProgress progress(GameTestHelper helper, ServerPlayer player, ResourceLocation id) {
         return player.getAdvancements().getOrStartProgress(holder(helper, id));
+    }
+
+    /** Two of the End's three criteria done, in requirement order, and the advancement not done. */
+    private static void assertEndAtTwoOfThree(GameTestHelper helper, ServerPlayer player) {
+        AdvancementProgress end = progress(helper, player, DimensionGates.END.advancement());
+        List<Item> items = DimensionGates.END.requirements();
+        long done = items.stream().filter(item -> end.getCriterion(DimensionGate.criterion(item)).isDone()).count();
+        helper.assertTrue(done == 2 && !end.isDone(),
+                "With the Nether closed, " + player.getScoreboardName() + "'s End advancement should be at 2/3, got " + end);
     }
 
     private static String key(Component message) {

@@ -56,14 +56,19 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
  *   <li><b>Ticks:</b> each area's chunks are generated without blocking ({@link AreaLoad}); at most one area is
  *       previewed per tick, within {@link #FOREGROUND_SLICE_NANOS} of work (one area's work may exceed it).</li>
  *   <li><b>Budget:</b> one {@link #SEARCH_BUDGET} of search time for the whole search, every dimension, foreground and
- *       background: the time between the ticks it works in (at most {@link #MAX_GAP_NANOS} per gap, so a paused
- *       singleplayer game doesn't spend it) and the time it works. Once spent, the search stops refining: each dimension's unfilled slots are filled with the areas
- *       already picked for them, or plain areas that only keep their distance (no ocean, lava or land rule), and previewed,
- *       so every open dimension still offers {@link CandidateAreas#COUNT}, slightly past the budget if need be.</li>
+ *       background. The foreground counts the time players wait: the gaps between its ticks (at most {@link
+ *       #MAX_GAP_NANOS} per gap, so a paused singleplayer game doesn't spend it) and the time it works. The background
+ *       counts only the time it works. Once the foreground's budget is spent, the search stops refining: each
+ *       dimension's unfilled slots are filled with the areas already picked for them, or plain areas that only keep
+ *       their distance (no ocean, lava or land rule), and previewed, so every open dimension still offers {@link
+ *       CandidateAreas#COUNT}, slightly past the budget if need be; a dimension whose rules don't hold is offered as a
+ *       fallback ({@link DimensionSearch#fallback}).</li>
  *   <li><b>Cancel:</b> parks the job ({@link #park}): it goes on in the background, at most {@link
- *       #BACKGROUND_SLICE_NANOS} of work per tick and paused while the server is behind (average tick over {@link
- *       #BEHIND_TICK_NANOS}), silent to players, until every slot is done or the budget is spent. A dimension whose
- *       gate opens meanwhile is added. The next Prestige in the same Run brings it back to the foreground.</li>
+ *       #BACKGROUND_SLICE_NANOS} of work per tick (a pick of areas stops between attempts once that is spent) and paused
+ *       while the server is behind (average tick over {@link #BEHIND_TICK_NANOS}), silent to players, until every slot
+ *       is done, fallbacks replaced by areas that meet the rules, or its work time reaches the budget. A dimension whose
+ *       gate opens meanwhile is added. Shown cards never change: it works only while parked. The next Prestige in the
+ *       same Run brings it back to the foreground.</li>
  *   <li><b>Restart:</b> the job isn't saved, only what it found. After a restart, the first server tick starts a new
  *       job from what was saved (the foreground search's candidates while choosing, or the parked ones), with the
  *       search time already used; a dimension whose slots were all filled is taken as done.</li>
@@ -104,7 +109,13 @@ public final class CandidateSearch {
     private boolean foreground;
     /** Whether the finished foreground search has been announced to the players. */
     private boolean announced;
+    /**
+     * The search time the foreground counts against {@link #SEARCH_BUDGET}: every foreground tick's work and the gaps
+     * between foreground ticks (at most {@link #MAX_GAP_NANOS} each), plus the background's work.
+     */
     private long usedNanos;
+    /** The time spent working, foreground and background, with no gaps: what the background counts. */
+    private long workNanos;
     private long lastTickNanos;
     private int ticksSinceProgress;
     /** The area whose chunks are generating, and the slot it is for. */
@@ -113,9 +124,18 @@ public final class CandidateSearch {
 
     private record Planned(int slot, RunArea area) {}
 
+    /** Planning is under way but has no area yet (a pick spread over several background steps). */
+    private static final Planned PLANNING = new Planned(-1, null);
+
+    /** A pick of areas for these slots, in progress. */
+    private record PendingPick(List<Integer> slots, RunAreas.Picker picker) {}
+
+    private static final BooleanSupplier NEVER = () -> false;
+
     private record InFlight(ResourceKey<Level> dimension, int slot, AreaLoad load) {}
 
-    private CandidateSearch(MinecraftServer server, List<ResourceKey<Level>> dimensions, boolean foreground, long usedNanos) {
+    private CandidateSearch(MinecraftServer server, List<ResourceKey<Level>> dimensions, boolean foreground, long usedNanos,
+            long workNanos) {
         this.run = RunAreas.runNumber(server);
         RandomSource overworld = server.overworld().getRandom();
         for (ResourceKey<Level> dimension : dimensions) {
@@ -125,6 +145,7 @@ public final class CandidateSearch {
         this.seeder = RandomSource.create(overworld.nextLong());
         this.foreground = foreground;
         this.usedNanos = usedNanos;
+        this.workNanos = workNanos;
         this.lastTickNanos = clock.getAsLong();
     }
 
@@ -136,7 +157,8 @@ public final class CandidateSearch {
         CandidateAreaData data = CandidateAreaData.get(server);
         data.parked.clear();
         data.searchMillis = 0;
-        job = new CandidateSearch(server, CandidateAreas.offeredDimensions(server), true, 0);
+        data.searchWorkMillis = 0;
+        job = new CandidateSearch(server, CandidateAreas.offeredDimensions(server), true, 0, 0);
         McIncrementalPrestige.LOGGER.info("Candidate search: started in {}", job.dimensions.keySet());
         job.publish(server);
         job.finishIfDone(server);
@@ -154,12 +176,13 @@ public final class CandidateSearch {
         CandidateAreaData data = CandidateAreaData.get(server);
         if (job != null && (job.foreground || job.run != RunAreas.runNumber(server))) drop();
         if (job == null && !data.parked.isEmpty() && data.parkedRun == RunAreas.runNumber(server)) {
-            job = seeded(server, data.parked, false, data.searchMillis);
+            job = seeded(server, data.parked, false, data);
         }
         if (job == null) return false;
         job.foreground = true;
         job.announced = false;
         job.lastTickNanos = clock.getAsLong();
+        if (job.timedOut()) job.keepFallbacksAsShown();
         job.dimensions.values().forEach(d -> d.remark(server));
         job.addOpenedDimensions(server);
         data.parked.clear();
@@ -175,17 +198,19 @@ public final class CandidateSearch {
         if (job == null || job.run != RunAreas.runNumber(server)) {
             // The world was choosing from candidates saved before a restart: they are the whole search.
             drop();
-            job = seeded(server, data.searching.isEmpty() ? data.groups : data.searching, false, data.searchMillis);
+            job = seeded(server, data.searching.isEmpty() ? data.groups : data.searching, false, data);
         }
         job.accountGap();
         job.foreground = false;
+        // So the background logs when it finishes work left, e.g. replacing the fallbacks a foreground timeout left.
+        job.announced = job.finished();
         data.groups.clear();
         data.searching.clear();
         data.parkedRun = job.run;
         job.publish(server);
         McIncrementalPrestige.LOGGER.info(job.finished() ? "Candidate search: parked, complete"
-                : "Candidate search: parked, going on in the background ({} ms of {} used)",
-                job.usedNanos / 1_000_000, SEARCH_BUDGET.toMillis());
+                : "Candidate search: parked, going on in the background ({} ms of work of {} used)",
+                job.workNanos / 1_000_000, SEARCH_BUDGET.toMillis());
     }
 
     /** Stops any search job, leaving its saved candidates as they are. A choice and a re-roll stop it. */
@@ -228,7 +253,7 @@ public final class CandidateSearch {
     public static void finishNow(MinecraftServer server) {
         if (job == null || !job.foreground) return;
         job.accountGap();
-        while (job.step(server, true) != Step.DONE) {
+        while (job.step(server, true, NEVER) != Step.DONE) {
             job.accountWork();
         }
         job.accountWork();
@@ -296,12 +321,12 @@ public final class CandidateSearch {
         CandidateAreaData data = CandidateAreaData.get(server);
         if (!data.groups.isEmpty() && !data.searching.isEmpty()) {
             McIncrementalPrestige.LOGGER.info("Candidate search: resuming the search of the pending choice");
-            return seeded(server, data.searching, true, data.searchMillis);
+            return seeded(server, data.searching, true, data);
         }
         if (data.groups.isEmpty() && !data.parked.isEmpty() && data.parkedRun == RunAreas.runNumber(server)
                 && (hasHole(data.parked) || !List.copyOf(data.parked.keySet()).containsAll(CandidateAreas.offeredDimensions(server)))) {
             McIncrementalPrestige.LOGGER.info("Candidate search: resuming the parked search in the background");
-            return seeded(server, data.parked, false, data.searchMillis);
+            return seeded(server, data.parked, false, data);
         }
         return null;
     }
@@ -312,8 +337,9 @@ public final class CandidateSearch {
 
     /** A job holding the saved candidates; a dimension whose slots are all filled is done. */
     private static CandidateSearch seeded(MinecraftServer server, Map<ResourceKey<Level>, List<CandidateArea>> slots,
-            boolean foreground, long usedMillis) {
-        CandidateSearch seeded = new CandidateSearch(server, List.copyOf(slots.keySet()), foreground, usedMillis * 1_000_000);
+            boolean foreground, CandidateAreaData data) {
+        CandidateSearch seeded = new CandidateSearch(server, List.copyOf(slots.keySet()), foreground,
+                data.searchMillis * 1_000_000, data.searchWorkMillis * 1_000_000);
         slots.forEach((dimension, candidates) -> seeded.dimensions.get(dimension).seed(candidates));
         return seeded;
     }
@@ -328,9 +354,11 @@ public final class CandidateSearch {
         }
         accountGap();
         long slice = foreground ? FOREGROUND_SLICE_NANOS : BACKGROUND_SLICE_NANOS;
+        // The background also stops a pick of areas mid-way once the slice is spent; the foreground keeps picks whole.
+        BooleanSupplier sliceSpent = foreground ? NEVER : () -> clock.getAsLong() - now >= slice;
         boolean previewed = false;
         while (true) {
-            Step step = step(server, false);
+            Step step = step(server, false, sliceSpent);
             if (step == Step.WAITING || step == Step.DONE) break;
             if (step == Step.PREVIEWED) previewed = true;
             // One area previewed per tick: the next one's chunks generate until the next tick.
@@ -352,12 +380,13 @@ public final class CandidateSearch {
     }
 
     /**
-     * Adds the time since the search last worked, between ticks: at most {@link #MAX_GAP_NANOS}, so a server that
-     * stopped ticking (a paused singleplayer game) doesn't spend the budget.
+     * In the foreground, adds the time since the search last worked, between ticks: at most {@link #MAX_GAP_NANOS}, so
+     * a server that stopped ticking (a paused singleplayer game) doesn't spend the budget. The background counts no
+     * gaps, only its work.
      */
     private void accountGap() {
         long now = clock.getAsLong();
-        usedNanos += Math.min(now - lastTickNanos, MAX_GAP_NANOS);
+        if (foreground) usedNanos += Math.min(now - lastTickNanos, MAX_GAP_NANOS);
         lastTickNanos = now;
     }
 
@@ -366,17 +395,42 @@ public final class CandidateSearch {
         long now = clock.getAsLong();
         long work = now - lastTickNanos;
         usedNanos += work;
+        workNanos += work;
         lastTickNanos = now;
         return work;
     }
 
+    /**
+     * Whether the budget is spent: in the foreground, by the time players have waited ({@link #usedNanos}); in the
+     * background, by the work done ({@link #workNanos}), so after a foreground timeout the background can still work.
+     */
     private boolean timedOut() {
-        return usedNanos >= SEARCH_BUDGET.toNanos();
+        return (foreground ? usedNanos : workNanos) >= SEARCH_BUDGET.toNanos();
     }
 
-    /** Whether every slot of every dimension is filled and done. */
+    /**
+     * Whether every slot of every dimension is filled and settled: done, or, in the foreground, a fallback left by the
+     * budget running out (the background goes on replacing those).
+     */
     private boolean finished() {
-        return inFlight == null && dimensions.values().stream().allMatch(DimensionSearch::finished);
+        return inFlight == null && dimensions.values().stream().allMatch(d -> d.settled(foreground));
+    }
+
+    /**
+     * Back in the foreground with the budget spent: the fallback slots players are about to see stay as they are, so
+     * any replacement planned or loading for them is dropped (kept marked as fallback, for a later cancel).
+     */
+    private void keepFallbacksAsShown() {
+        dimensions.values().forEach(d -> {
+            if (d.fallback && !d.done) d.dropPlans();
+        });
+        if (inFlight != null) {
+            DimensionSearch d = dimensions.get(inFlight.dimension());
+            if (d != null && d.fallback && !d.done && d.slots[inFlight.slot()] != null) {
+                inFlight.load().release();
+                inFlight = null;
+            }
+        }
     }
 
     /**
@@ -418,20 +472,21 @@ public final class CandidateSearch {
         return true;
     }
 
-    private enum Step { REQUESTED, PREVIEWED, WAITING, DONE }
+    private enum Step { REQUESTED, PREVIEWED, PLANNING, WAITING, DONE }
 
     /**
      * One unit of work: previews the area in flight once its chunks are loaded (with {@code blocking}, generating them
-     * now), or picks the next area and starts loading its chunks.
+     * now), or picks the next area and starts loading its chunks. A pick stops between attempts once {@code stop}
+     * says so ({@link Step#PLANNING}) and goes on in the next step.
      */
-    private Step step(MinecraftServer server, boolean blocking) {
+    private Step step(MinecraftServer server, boolean blocking, BooleanSupplier stop) {
         if (inFlight != null) {
             if (!blocking && !inFlight.load().ready()) return Step.WAITING;
             InFlight done = inFlight;
             inFlight = null;
             CandidatePreview preview = done.load().read();
             DimensionSearch dimension = dimensions.get(done.dimension());
-            if (dimension != null) dimension.fill(server, done.slot(), done.load().area(), preview, timedOut());
+            if (dimension != null) dimension.fill(server, done.slot(), done.load().area(), preview, timedOut(), foreground);
             if (!foreground) {
                 McIncrementalPrestige.LOGGER.info("Candidate search (background): previewed {} for slot {} of {}",
                         done.load().area().centre(), done.slot() + 1, done.dimension().location());
@@ -442,14 +497,23 @@ public final class CandidateSearch {
         boolean timedOut = timedOut();
         // Breadth-first: every dimension's unfilled slots before any dimension refines.
         for (DimensionSearch dimension : dimensions.values()) {
-            Optional<Planned> next = dimension.nextForUnfilled(server, timedOut);
-            if (next.isPresent()) return request(server, dimension, next.get());
+            Planned next = dimension.nextForUnfilled(server, timedOut, stop);
+            if (next == PLANNING) return Step.PLANNING;
+            if (next != null) return request(server, dimension, next);
         }
         for (DimensionSearch dimension : dimensions.values()) {
-            if (timedOut) dimension.done = true;
             if (dimension.done) continue;
-            Optional<Planned> next = dimension.nextRefinement(server);
-            if (next.isPresent()) return request(server, dimension, next.get());
+            if (timedOut) {
+                // Players waiting: what the slots hold is shown as it is, fallbacks included. In the background: done.
+                if (foreground) dimension.fallback = true;
+                else dimension.done = true;
+                continue;
+            }
+            // A fallback left by an earlier foreground timeout: only the background replaces it.
+            if (foreground && dimension.fallback) continue;
+            Planned next = dimension.nextRefinement(server, stop);
+            if (next == PLANNING) return Step.PLANNING;
+            if (next != null) return request(server, dimension, next);
             dimension.done = true;
         }
         return Step.DONE;
@@ -468,6 +532,7 @@ public final class CandidateSearch {
     private void publish(MinecraftServer server) {
         CandidateAreaData data = CandidateAreaData.get(server);
         data.searchMillis = usedNanos / 1_000_000;
+        data.searchWorkMillis = workNanos / 1_000_000;
         Map<ResourceKey<Level>, List<CandidateArea>> shown = new LinkedHashMap<>();
         Map<ResourceKey<Level>, List<CandidateArea>> all = new LinkedHashMap<>();
         dimensions.forEach((dimension, d) -> {
@@ -490,7 +555,7 @@ public final class CandidateSearch {
 
     private SearchProgress progressNow() {
         List<SearchProgress.DimensionStatus> statuses = new ArrayList<>();
-        dimensions.forEach((dimension, d) -> statuses.add(new SearchProgress.DimensionStatus(dimension, d.previewed, d.finished())));
+        dimensions.forEach((dimension, d) -> statuses.add(new SearchProgress.DimensionStatus(dimension, d.previewed, d.settled(true))));
         float used = Math.min(1f, (float) usedNanos / SEARCH_BUDGET.toNanos());
         return new SearchProgress(!finished(), used, statuses);
     }
@@ -513,13 +578,26 @@ public final class CandidateSearch {
         final CandidateArea[] slots = new CandidateArea[CandidateAreas.COUNT];
         final List<RunArea> tried = new ArrayList<>();
         final Deque<Planned> queue = new ArrayDeque<>();
+        /** Slots holding an area picked without the centre rule (ocean, lava sea, land) that breaks it. */
+        final boolean[] breaksRules = new boolean[CandidateAreas.COUNT];
+        /** A pick of areas in progress, spread over background steps. */
+        @Nullable
+        PendingPick pending;
         NewOres newOres;
+        /** The fortress the bias seeks, if any: read again on each planning step and on resume ({@link #refreshFortress}). */
         Optional<HolderSet<Structure>> fortress;
+        /** Whether no free area with a fortress was found: the bias then stays off for this search. */
+        boolean fortressGivenUp;
         /** Whether the bias towards something new applies; decided once the first slots are filled. */
         @Nullable
         Boolean biased;
         /** Whether nothing more will change its slots once they are filled. */
         boolean done;
+        /**
+         * Whether the foreground's budget ran out before its rules held: its slots are offered as they are (fallbacks:
+         * a centre rule or the bias dropped), and only a background search, after a cancel, goes on replacing them.
+         */
+        boolean fallback;
         int previewed;
 
         DimensionSearch(MinecraftServer server, ResourceKey<Level> dimension, RandomSource random) {
@@ -542,9 +620,18 @@ public final class CandidateSearch {
         /** Reads the new-ore and undiscovered-block marks of every filled slot again from the Knowledge as it is now. */
         void remark(MinecraftServer server) {
             newOres = NewOres.of(RunAreas.level(server, dimension));
+            refreshFortress(server);
             for (int i = 0; i < slots.length; i++) {
                 if (slots[i] != null) slots[i] = new CandidateArea(slots[i].area(), mark(server, slots[i].preview()));
             }
+        }
+
+        /**
+         * Reads the fortress bias again from the Knowledge as it is now (Blaze Powder discovered or forgotten since),
+         * unless it was given up. Cheap: one Knowledge lookup.
+         */
+        void refreshFortress(MinecraftServer server) {
+            fortress = fortressGivenUp ? Optional.empty() : fortressBias(server, RunAreas.level(server, dimension));
         }
 
         CandidatePreview mark(MinecraftServer server, CandidatePreview preview) {
@@ -552,14 +639,28 @@ public final class CandidateSearch {
         }
 
         /**
-         * Fills the slot with a previewed area. Once every slot is filled and nothing more is planned, the dimension is
-         * done straight away if the rules hold (or the budget is spent), so its candidates show without waiting for
-         * other dimensions.
+         * Fills the slot with a previewed area, noting whether it breaks the centre rule when the budget is spent (it
+         * may have been picked without it). Once every slot is filled and nothing more is planned, the dimension is
+         * done straight away if the rules hold, so its candidates show without waiting for other dimensions; if they
+         * don't and the budget is spent, it is a fallback in the foreground ({@link #fallback}) and done in the
+         * background.
          */
-        void fill(MinecraftServer server, int slot, RunArea area, CandidatePreview preview, boolean timedOut) {
+        void fill(MinecraftServer server, int slot, RunArea area, CandidatePreview preview, boolean timedOut, boolean foreground) {
             slots[slot] = new CandidateArea(area, mark(server, preview));
+            breaksRules[slot] = timedOut && !RunAreas.meetsRules(server, area);
             previewed++;
-            if (!hasUnfilled() && queue.isEmpty() && (timedOut || !wantsReplacements())) done = true;
+            if (hasUnfilled() || !queue.isEmpty() || pending != null) return;
+            if (!wantsReplacements()) done = true;
+            else if (timedOut) {
+                if (foreground) fallback = true;
+                else done = true;
+            }
+        }
+
+        /** Drops every planned replacement and any pick in progress. */
+        void dropPlans() {
+            queue.clear();
+            pending = null;
         }
 
         /**
@@ -572,15 +673,26 @@ public final class CandidateSearch {
             }
             boolean replace = biased && !surplusNothingNew().isEmpty();
             int budget = CandidateAreas.COUNT + CandidateAreas.MAX_EXTRA_AREAS - tried.size();
-            return budget > 0 && (replace || seekingFortress());
+            return budget > 0 && (replace || seekingFortress() || !ruleBreakers().isEmpty());
+        }
+
+        /** The slots whose area breaks the centre rule ({@link #breaksRules}). */
+        List<Integer> ruleBreakers() {
+            List<Integer> out = new ArrayList<>();
+            for (int i = 0; i < slots.length; i++) if (breaksRules[i] && slots[i] != null) out.add(i);
+            return out;
         }
 
         boolean seekingFortress() {
             return fortress.isPresent() && Arrays.stream(slots).noneMatch(CandidateSearch::hasFortress);
         }
 
-        boolean finished() {
-            return done && Arrays.stream(slots).allMatch(c -> c != null);
+        /**
+         * Whether every slot is filled and nothing will replace them: done, or, with players waiting ({@code
+         * foreground}), a fallback.
+         */
+        boolean settled(boolean foreground) {
+            return (done || foreground && fallback) && Arrays.stream(slots).allMatch(c -> c != null);
         }
 
         boolean hasUnfilled() {
@@ -602,7 +714,7 @@ public final class CandidateSearch {
             for (int i = 0; i < slots.length; i++) {
                 CandidateArea c = slots[i];
                 boolean settled = false;
-                if (c != null && finished()) settled = true;
+                if (c != null && settled(true)) settled = true;
                 else if (c != null && !(seekingFortress && i == slots.length - 1)) {
                     settled = c.preview().offersSomethingNew() || !seekingFortress && (waived || prefixNew);
                 }
@@ -613,39 +725,65 @@ public final class CandidateSearch {
         }
 
         /**
-         * The next area for an unfilled slot: those already picked first, else areas picked now for every unfilled
-         * slot, by the Run-area rules, or once the budget is spent ({@code timedOut}) keeping only their distance.
+         * The next area for an unfilled slot: those already picked first, else areas picked for every unfilled slot,
+         * by the Run-area rules, or once the budget is spent ({@code timedOut}) keeping only their distance. Null when
+         * no slot is unfilled; {@link #PLANNING} while the pick stopped mid-way ({@code stop}).
          */
-        Optional<Planned> nextForUnfilled(MinecraftServer server, boolean timedOut) {
-            if (!hasUnfilled()) return Optional.empty();
+        @Nullable
+        Planned nextForUnfilled(MinecraftServer server, boolean timedOut, BooleanSupplier stop) {
+            if (!hasUnfilled()) return null;
             for (Planned planned : queue) {
                 if (slots[planned.slot()] == null) {
                     queue.remove(planned);
-                    return Optional.of(planned);
+                    return planned;
                 }
             }
-            List<Integer> open = new ArrayList<>();
-            for (int i = 0; i < slots.length; i++) if (slots[i] == null) open.add(i);
-            List<RunArea> areas = timedOut
-                    ? RunAreas.plainCandidates(server, dimension, open.size(), random, tried)
-                    : RunAreas.candidates(server, dimension, open.size(), random, tried);
-            tried.addAll(areas);
-            for (int i = 0; i < open.size(); i++) queue.add(new Planned(open.get(i), areas.get(i)));
+            if (pending == null) {
+                List<Integer> open = new ArrayList<>();
+                for (int i = 0; i < slots.length; i++) if (slots[i] == null) open.add(i);
+                pending = new PendingPick(open, timedOut
+                        ? RunAreas.plainPicker(server, dimension, open.size(), random, tried)
+                        : RunAreas.picker(server, dimension, open.size(), random, tried));
+            } else if (timedOut) {
+                pending.picker().dropCentreCheck();
+            }
+            if (!advancePending(stop)) return PLANNING;
             Planned first = queue.stream().filter(p -> slots[p.slot()] == null).findFirst().orElseThrow();
             queue.remove(first);
-            return Optional.of(first);
+            return first;
         }
 
-        /** The next replacement the bias wants, planning a batch when none is planned; empty when the rules hold. */
-        Optional<Planned> nextRefinement(MinecraftServer server) {
-            if (!queue.isEmpty()) return Optional.of(queue.poll());
+        /** Goes on with the pick in progress; once complete, queues its areas. @return whether it is complete */
+        private boolean advancePending(BooleanSupplier stop) {
+            if (!pending.picker().advance(stop)) return false;
+            List<RunArea> areas = pending.picker().picked();
+            tried.addAll(areas);
+            for (int i = 0; i < areas.size(); i++) queue.add(new Planned(pending.slots().get(i), areas.get(i)));
+            pending = null;
+            return true;
+        }
+
+        /**
+         * The next replacement the rules want, planning a batch when none is planned: slots breaking the centre rule
+         * (fallbacks) first, then the bias's. Null when the rules hold; {@link #PLANNING} while the pick stopped
+         * mid-way ({@code stop}).
+         */
+        @Nullable
+        Planned nextRefinement(MinecraftServer server, BooleanSupplier stop) {
+            if (!queue.isEmpty()) return queue.poll();
+            if (pending != null) {
+                if (!advancePending(stop)) return PLANNING;
+                return queue.isEmpty() ? nextRefinement(server, stop) : queue.poll();
+            }
+            refreshFortress(server);
             if (biased == null) {
                 biased = newOres.anyLeft() || Arrays.stream(slots).anyMatch(c -> !c.preview().newBlocks().isEmpty());
             }
-            List<Integer> replace = biased ? surplusNothingNew() : new ArrayList<>();
+            List<Integer> replace = ruleBreakers();
+            if (biased) for (int i : surplusNothingNew()) if (!replace.contains(i)) replace.add(i);
             boolean seekFortress = fortress.isPresent() && Arrays.stream(slots).noneMatch(CandidateSearch::hasFortress);
             int budget = CandidateAreas.COUNT + CandidateAreas.MAX_EXTRA_AREAS - tried.size();
-            if (budget <= 0 || replace.isEmpty() && !seekFortress) return Optional.empty();
+            if (budget <= 0 || replace.isEmpty() && !seekFortress) return null;
             if (seekFortress) {
                 Optional<RunArea> near = RunAreas.nearStructure(server, dimension, random, tried, fortress.get());
                 if (near.isPresent()) {
@@ -658,16 +796,19 @@ public final class CandidateSearch {
                     McIncrementalPrestige.LOGGER.warn("Candidate areas: no free area with a {} found in {}",
                             FORTRESS.location(), dimension.location());
                     fortress = Optional.empty();
+                    fortressGivenUp = true;
                 }
             }
             int extra = Math.min(replace.size(), budget);
             if (extra > 0) {
-                List<RunArea> more = RunAreas.candidates(server, dimension, extra, random, tried);
-                tried.addAll(more);
-                for (int i = 0; i < extra; i++) queue.add(new Planned(replace.get(i), more.get(i)));
+                pending = new PendingPick(List.copyOf(replace.subList(0, extra)),
+                        RunAreas.picker(server, dimension, extra, random, tried));
+                advancePending(stop);
             }
+            if (!queue.isEmpty()) return queue.poll();
+            if (pending != null) return PLANNING;
             // Nothing planned: the fortress was given up, so the rules are checked again.
-            return queue.isEmpty() ? nextRefinement(server) : Optional.of(queue.poll());
+            return nextRefinement(server, stop);
         }
 
         /** The positions of the candidates offering nothing new, except the first such one. */

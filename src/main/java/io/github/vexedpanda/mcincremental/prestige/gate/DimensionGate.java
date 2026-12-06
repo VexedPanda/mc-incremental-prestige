@@ -17,11 +17,9 @@ import net.minecraft.world.level.Level;
  * @param requirements  the items Knowledge must hold, each latched the first time it does
  * @param after         a gate that must already be open before this one can open
  * @param advancement   its advancement, with one criterion per requirement ({@link #criterion})
- * @param runsAvailable whether Runs in this dimension are implemented yet; until they are, the announcement says they
- *                      arrive in a later update (spec 2 slices 2 and 3 switch this on)
  */
 public record DimensionGate(ResourceKey<Level> dimension, List<Item> requirements, Optional<ResourceKey<Level>> after,
-                            ResourceLocation advancement, boolean runsAvailable) {
+                            ResourceLocation advancement) {
     /** The advancement criterion for a requirement: the item's id path, e.g. {@code flint_and_steel}. */
     public static String criterion(Item item) {
         return BuiltInRegistries.ITEM.getKey(item).getPath();

@@ -3,6 +3,7 @@ package io.github.vexedpanda.mcincremental.prestige.run;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
 
 import io.github.vexedpanda.mcincremental.prestige.McIncrementalPrestige;
@@ -160,8 +161,8 @@ public final class RunAreas {
     /**
      * {@link #candidates(MinecraftServer, int, RandomSource, List)} in {@code dimension}: spaced from that dimension's
      * earlier Run areas only, starting from its last one (or, before its first, from the point matching the world's
-     * last Run area, {@link #origin}), and skipping the dimension's unsuitable centres: ocean in the Overworld ({@link
-     * RunAreaConfig#AVOID_OCEANS}), a lava sea in the Nether ({@link RunAreaConfig#AVOID_LAVA_SEAS}), too little land in
+     * last Overworld Run area, {@link #origin}), and skipping the dimension's unsuitable centres: ocean in the Overworld ({@link
+     * RunAreaConfig#AVOID_OCEANS}), a lava sea in the Nether ({@link #isLavaSeaCentred}, always on), too little land in
      * the End ({@link #isEndMostlyVoid}). End areas also never reach the main island ({@link #isOnEndMainIsland}), a
      * rule never dropped.
      */
@@ -195,7 +196,7 @@ public final class RunAreas {
             return RunAreaConfig.AVOID_OCEANS.get() ? c -> isOceanCentred(level, c) : c -> false;
         }
         if (level.dimension().equals(Level.NETHER)) {
-            return RunAreaConfig.AVOID_LAVA_SEAS.get() ? c -> isLavaSeaCentred(level, c) : c -> false;
+            return c -> isLavaSeaCentred(level, c);
         }
         if (level.dimension().equals(Level.END)) return c -> isEndMostlyVoid(level, c);
         return c -> false;
@@ -223,25 +224,105 @@ public final class RunAreas {
 
     private static List<RunArea> candidates(MinecraftServer server, ResourceKey<Level> dimension, int count,
             Predicate<ChunkPos> unsuitable, RandomSource random, List<RunArea> alsoTaken) {
-        ServerLevel level = level(server, dimension);
-        ChunkPos origin = origin(server, level);
-        List<RunArea> taken = taken(server, dimension, alsoTaken);
-        int maxCentre = maxCentreChunk(level);
-        Predicate<RunArea> forbidden = forbidden(level);
-        List<RunArea> picked = new ArrayList<>();
-        for (int i = 0; i < count; i++) {
-            RunArea area = choose(random, dimension, origin, taken, forbidden, unsuitable, maxCentre).orElseGet(() -> {
-                // E.g. the current area is deep in a huge ocean: better an ocean Run area (with a stone spawn block)
-                // than no Prestige.
-                McIncrementalPrestige.LOGGER.warn("Every candidate Run area in {} was unsuitable (ocean, lava sea or too "
-                        + "little land); ignoring the check", dimension.location());
-                return choose(random, dimension, origin, taken, forbidden, c -> false, maxCentre)
-                        .orElseThrow(() -> new IllegalStateException("No free Run area found after " + MAX_ATTEMPTS + " attempts"));
-            });
-            taken.add(area);
-            picked.add(area);
+        Picker picker = new Picker(server, dimension, count, unsuitable, random, alsoTaken);
+        picker.advance(() -> false);
+        return picker.picked();
+    }
+
+    /**
+     * A resumable {@link #candidates(MinecraftServer, ResourceKey, int, RandomSource, List)}: picks the same areas with
+     * the same random draws, but can stop between attempts and go on later ({@link #advance}), so the candidate search's
+     * background can spread one pick over several short steps.
+     */
+    public static Picker picker(MinecraftServer server, ResourceKey<Level> dimension, int count, RandomSource random,
+            List<RunArea> alsoTaken) {
+        return new Picker(server, dimension, count, unsuitable(level(server, dimension)), random, alsoTaken);
+    }
+
+    /** {@link #picker} keeping only the distance rules, as {@link #plainCandidates}. */
+    public static Picker plainPicker(MinecraftServer server, ResourceKey<Level> dimension, int count, RandomSource random,
+            List<RunArea> alsoTaken) {
+        return new Picker(server, dimension, count, c -> false, random, alsoTaken);
+    }
+
+    /**
+     * Whether the area meets its dimension's rules for Candidate areas: the centre check ({@link #unsuitable}: ocean,
+     * lava sea, too little land) and the End's main island. False for an area a fallback picked without them.
+     */
+    public static boolean meetsRules(MinecraftServer server, RunArea area) {
+        ServerLevel level = level(server, area);
+        return !forbidden(level).test(area) && !unsuitable(level).test(area.centre());
+    }
+
+    /**
+     * Picks {@code count} areas one attempt at a time ({@link #attempt}), so it can stop between attempts. If {@link
+     * #MAX_ATTEMPTS} attempts in a row fail the centre check, the area is picked without it, with a warning.
+     */
+    public static final class Picker {
+        private final ResourceKey<Level> dimension;
+        private final ChunkPos origin;
+        private final List<RunArea> taken;
+        private final Predicate<RunArea> forbidden;
+        private Predicate<ChunkPos> unsuitable;
+        private final int maxCentre;
+        private final RandomSource random;
+        private final int count;
+        private final List<RunArea> picked = new ArrayList<>();
+        /** The attempt for the area being picked, from 0. */
+        private int attempt;
+        /** Whether every attempt with the centre check failed for the area being picked. */
+        private boolean ignoringCheck;
+
+        private Picker(MinecraftServer server, ResourceKey<Level> dimension, int count, Predicate<ChunkPos> unsuitable,
+                RandomSource random, List<RunArea> alsoTaken) {
+            ServerLevel level = level(server, dimension);
+            this.dimension = dimension;
+            this.origin = origin(server, level);
+            this.taken = taken(server, dimension, alsoTaken);
+            this.forbidden = forbidden(level);
+            this.unsuitable = unsuitable;
+            this.maxCentre = maxCentreChunk(level);
+            this.random = random;
+            this.count = count;
         }
-        return picked;
+
+        /**
+         * Makes attempts until every area is picked, or until {@code stop} says so after an attempt (at least one is
+         * made). @return whether every area is picked
+         */
+        public boolean advance(BooleanSupplier stop) {
+            while (picked.size() < count) {
+                if (attempt >= MAX_ATTEMPTS) {
+                    if (ignoringCheck) throw new IllegalStateException("No free Run area found after " + MAX_ATTEMPTS + " attempts");
+                    // E.g. the current area is deep in a huge ocean: better an ocean Run area (with a stone spawn
+                    // block) than no Prestige.
+                    McIncrementalPrestige.LOGGER.warn("Every candidate Run area in {} was unsuitable (ocean, lava sea or too "
+                            + "little land); ignoring the check", dimension.location());
+                    ignoringCheck = true;
+                    attempt = 0;
+                }
+                Optional<RunArea> area = attempt(random, dimension, origin, taken, forbidden,
+                        ignoringCheck ? c -> false : unsuitable, maxCentre, attempt++);
+                if (area.isPresent()) {
+                    taken.add(area.get());
+                    picked.add(area.get());
+                    attempt = 0;
+                    ignoringCheck = false;
+                }
+                if (picked.size() < count && stop.getAsBoolean()) return false;
+            }
+            return true;
+        }
+
+        /** Drops the centre check for the attempts still to come (the candidate search's budget ran out). */
+        public void dropCentreCheck() {
+            unsuitable = c -> false;
+        }
+
+        /** The areas picked so far, in order. */
+        public List<RunArea> picked() {
+            return List.copyOf(picked);
+        }
     }
 
     /**
@@ -320,27 +401,30 @@ public final class RunAreas {
 
     /**
      * Where a dimension's new areas are placed around: its last Run area's centre; before its first, the point matching
-     * the world's last Run area (its centre scaled by the two dimensions' coordinate scales, so the Nether starts from
-     * the last Overworld area's centre / 8), or the overworld world spawn before the first Run.
+     * the last Overworld Run area (its centre divided by the dimension's coordinate scale, so the Nether starts from the
+     * last Overworld area's centre / 8), or the overworld world spawn before any Overworld Run. Never another non-Overworld
+     * dimension's area: an End Run doesn't move where the Nether starts, nor a Nether Run where the End starts. The End's
+     * point is pushed past its main island ({@link #pastEndMainIsland}).
      */
     static ChunkPos origin(MinecraftServer server, ServerLevel level) {
         List<RunArea> visited = RunAreaData.get(server).visited;
         for (int i = visited.size() - 1; i >= 0; i--) {
             if (visited.get(i).dimension().equals(level.dimension())) return visited.get(i).centre();
         }
-        double x, z, fromScale;
-        if (visited.isEmpty()) {
+        double x, z;
+        RunArea lastOverworld = null;
+        for (int i = visited.size() - 1; i >= 0 && lastOverworld == null; i--) {
+            if (visited.get(i).dimension().equals(Level.OVERWORLD)) lastOverworld = visited.get(i);
+        }
+        if (lastOverworld == null) {
             BlockPos spawn = server.overworld().getSharedSpawnPos();
             x = spawn.getX();
             z = spawn.getZ();
-            fromScale = scale(server.overworld());
         } else {
-            RunArea last = visited.getLast();
-            x = last.middleX();
-            z = last.middleZ();
-            fromScale = scale(level(server, last));
+            x = lastOverworld.middleX();
+            z = lastOverworld.middleZ();
         }
-        double factor = fromScale / scale(level);
+        double factor = scale(server.overworld()) / scale(level);
         ChunkPos origin = new ChunkPos(SectionPos.blockToSectionCoord(Mth.floor(x * factor)),
                 SectionPos.blockToSectionCoord(Mth.floor(z * factor)));
         return level.dimension().equals(Level.END) ? pastEndMainIsland(origin) : origin;
@@ -667,25 +751,25 @@ public final class RunAreas {
     }
 
     /**
-     * A grid-centred area 1 to 2 minimum distances (further if that ring is crowded) from {@code origin} (the current
-     * area, or the world spawn before the first Run), in a random direction, at least the minimum distance from every
-     * {@code taken} area (earlier Run areas and the candidates already picked) and not {@code unsuitable}.
+     * One attempt at an area (the {@code attempt}th for this area, from 0), drawing two random numbers: a grid-centred
+     * area 1 to 2 minimum distances (further after every 100 failed attempts, if that ring is crowded) from {@code
+     * origin} ({@link #origin}), in a random direction; empty unless it is at least the minimum distance from every
+     * {@code taken} area (earlier Run areas and the candidates already picked), not {@code forbidden} and not {@code
+     * unsuitable}.
      */
-    private static Optional<RunArea> choose(RandomSource random, ResourceKey<Level> dimension, ChunkPos origin,
-            List<RunArea> taken, Predicate<RunArea> forbidden, Predicate<ChunkPos> unsuitable, int maxCentre) {
+    private static Optional<RunArea> attempt(RandomSource random, ResourceKey<Level> dimension, ChunkPos origin,
+            List<RunArea> taken, Predicate<RunArea> forbidden, Predicate<ChunkPos> unsuitable, int maxCentre, int attempt) {
         int minDistance = RunAreaConfig.MIN_DISTANCE_CHUNKS.get();
-        for (int attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
-            double angle = random.nextDouble() * Mth.TWO_PI;
-            // 1 to 2 minimum distances; after every 100 failed attempts reach further, as earlier areas can crowd the
-            // ring around the current one.
-            double distance = minDistance * (1 + random.nextDouble() * (1 + attempt / 100));
-            int x = snapToGrid(origin.x + Math.cos(angle) * distance);
-            int z = snapToGrid(origin.z + Math.sin(angle) * distance);
-            if (Math.abs(x) > maxCentre || Math.abs(z) > maxCentre) continue;
-            RunArea candidate = new RunArea(dimension, new ChunkPos(x, z), RunAreaConfig.RADIUS_CHUNKS.get());
-            if (taken.stream().allMatch(old -> old.distanceChunks(candidate) >= minDistance)
-                    && !forbidden.test(candidate) && !unsuitable.test(candidate.centre())) return Optional.of(candidate);
-        }
+        double angle = random.nextDouble() * Mth.TWO_PI;
+        // 1 to 2 minimum distances; after every 100 failed attempts reach further, as earlier areas can crowd the
+        // ring around the current one.
+        double distance = minDistance * (1 + random.nextDouble() * (1 + attempt / 100));
+        int x = snapToGrid(origin.x + Math.cos(angle) * distance);
+        int z = snapToGrid(origin.z + Math.sin(angle) * distance);
+        if (Math.abs(x) > maxCentre || Math.abs(z) > maxCentre) return Optional.empty();
+        RunArea candidate = new RunArea(dimension, new ChunkPos(x, z), RunAreaConfig.RADIUS_CHUNKS.get());
+        if (taken.stream().allMatch(old -> old.distanceChunks(candidate) >= minDistance)
+                && !forbidden.test(candidate) && !unsuitable.test(candidate.centre())) return Optional.of(candidate);
         return Optional.empty();
     }
 

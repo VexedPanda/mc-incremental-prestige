@@ -34,7 +34,8 @@ import net.minecraft.world.level.saveddata.SavedData;
  * versions also saved {@code converted}, a list of player UUIDs, which is ignored. {@code parked} (same shape as {@code
  * groups}) and {@code parked_run} hold the candidates of a cancelled Prestige and the Run number they were offered in;
  * {@code searching} (same shape) the foreground search's candidates while it runs, shown or not; {@code search_ms} the
- * search time it has used.
+ * search time it has used, as the foreground counts it (gaps between ticks included), and {@code search_work_ms}
+ * (optional, {@code search_ms} if absent) the time it has spent working, which the background counts.
  */
 final class CandidateAreaData extends SavedData {
     private static final String NAME = McIncrementalPrestige.MODID + "_candidate_areas";
@@ -86,6 +87,8 @@ final class CandidateAreaData extends SavedData {
     final Map<ResourceKey<Level>, List<CandidateArea>> searching = new LinkedHashMap<>();
     /** The search time the search of {@link #searching} or {@link #parked} has used, in milliseconds. */
     long searchMillis;
+    /** The time the same search has spent working (no gaps between ticks), in milliseconds. */
+    long searchWorkMillis;
 
     static CandidateAreaData get(MinecraftServer server) {
         return server.overworld().getDataStorage().computeIfAbsent(FACTORY, NAME);
@@ -107,6 +110,7 @@ final class CandidateAreaData extends SavedData {
         }
         if (!searching.isEmpty()) tag.put("searching", encode(searching));
         tag.putLong("search_ms", searchMillis);
+        tag.putLong("search_work_ms", searchWorkMillis);
         return tag;
     }
 
@@ -128,6 +132,7 @@ final class CandidateAreaData extends SavedData {
         decode(tag, "searching", data.searching);
         data.parkedRun = tag.getInt("parked_run");
         data.searchMillis = tag.getLong("search_ms");
+        data.searchWorkMillis = tag.contains("search_work_ms") ? tag.getLong("search_work_ms") : data.searchMillis;
         return data;
     }
 }

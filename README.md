@@ -37,7 +37,6 @@ Design notes: [`docs/prestige-sweep.md`](docs/prestige-sweep.md), [`docs/candida
 | | `runArea.minDistanceChunks` | 64 | Minimum distance between Run areas, and between Candidate areas |
 | | `runArea.sweepMarginChunks` | 1 | Extra chunks around the area that the sweep covers |
 | | `runArea.avoidOceans` | true | Skip Candidate areas centred on an ocean |
-| | `runArea.avoidLavaSeas` | true | Skip Nether Candidate areas centred on a lava sea |
 
 Fluid EMC values are data-driven: `data/<namespace>/fluid_emc/*.json` with `{"emc_per_1000_mb": {"minecraft:lava": 64}}`.
 

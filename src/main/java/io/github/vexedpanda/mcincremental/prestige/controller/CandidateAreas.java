@@ -160,9 +160,9 @@ public final class CandidateAreas {
         if (!CandidateSearch.resumeParked(server)) offerFresh(server);
     }
 
-    /** The Run dimensions a Prestige offers Candidate areas in now, in order ({@link DimensionGates#offersRuns}). */
+    /** The Run dimensions a Prestige offers Candidate areas in now, in order (the open ones, {@link DimensionGates#isOpen}). */
     public static List<ResourceKey<Level>> offeredDimensions(MinecraftServer server) {
-        return DimensionGates.RUN_DIMENSIONS.stream().filter(d -> DimensionGates.offersRuns(server, d)).toList();
+        return DimensionGates.RUN_DIMENSIONS.stream().filter(d -> DimensionGates.isOpen(server, d)).toList();
     }
 
     /**

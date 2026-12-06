@@ -12,7 +12,6 @@ public final class RunAreaConfig {
     public static final ModConfigSpec.IntValue MIN_DISTANCE_CHUNKS;
     public static final ModConfigSpec.IntValue SWEEP_MARGIN_CHUNKS;
     public static final ModConfigSpec.BooleanValue AVOID_OCEANS;
-    public static final ModConfigSpec.BooleanValue AVOID_LAVA_SEAS;
 
     static {
         ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
@@ -31,9 +30,6 @@ public final class RunAreaConfig {
         AVOID_OCEANS = builder
                 .comment("Re-pick a new Run area whose centre is in an ocean biome.")
                 .define("avoidOceans", true);
-        AVOID_LAVA_SEAS = builder
-                .comment("Re-pick a new Nether Run area whose centre column's floor is a lava sea.")
-                .define("avoidLavaSeas", true);
         builder.pop();
         SPEC = builder.build();
     }
