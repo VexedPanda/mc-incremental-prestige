@@ -14,6 +14,7 @@ import net.neoforged.neoforge.items.IItemHandler;
  * What pipes and machines see of an EMC barrel: one slot holding the configured item, as many as the world's balance
  * can pay for (up to a stack). Extracting debits each item's EMC value (ProjectE's EMC value, not its sell value, as
  * the EMC intake credits) from the world balance. It only outputs: every insert is refused and left with the caller.
+ * The barrel's own push into its neighbours ({@link EmcBarrelBlockEntity#pushToNeighbours()}) extracts through it too.
  */
 final class EmcBarrelItemHandler implements IItemHandler {
     private final EmcBarrelBlockEntity barrel;
