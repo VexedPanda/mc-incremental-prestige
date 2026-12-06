@@ -20,11 +20,10 @@ import net.minecraft.resources.ResourceLocation;
  * and ores ({@code c:ores});</li>
  * <li>{@code newOres}: the materials of its veins that are new, as of the offer: the world's Knowledge lacks them and
  * the world can harvest them ({@link NewOres});</li>
- * <li>{@code newBlocks}: the {@code blocks} that are undiscovered, as of the offer: they have EMC and the world's
- * Knowledge lacks them ({@link NewBlocks}).</li>
+ * <li>{@code newBlocks}: the {@code blocks} that are undiscovered, as of the offer: they have EMC, the world's
+ * Knowledge lacks them, and a GregTech machine recipe uses them ({@link NewBlocks}).</li>
  * </ul>
- * Every list is sorted and holds ids only (no GregTech types), so the preview is the same without GT, just with no
- * veins or ores.
+ * Every list is sorted and holds ids only (no GregTech types).
  */
 public record CandidatePreview(Optional<ResourceLocation> biome, List<OreVein> veins, List<ResourceLocation> ores,
         List<ResourceLocation> structures, List<ResourceLocation> blocks, List<ResourceLocation> newOres,
