@@ -127,11 +127,11 @@ public final class GameTests {
     }
 
     /**
-     * {@link #newPlayer} for the same account as {@code player} (its name and UUID), as a real rejoin makes; its
-     * messages are recorded in {@code messages} unless that is null.
+     * {@link #newPlayer} for an existing account (its name and UUID), as a real rejoin makes; its messages are
+     * recorded in {@code messages} unless that is null.
      */
-    public static ServerPlayer newPlayerLike(GameTestHelper helper, ServerPlayer player, @Nullable List<Component> messages) {
-        return newPlayer(helper, new GameProfile(player.getUUID(), player.getScoreboardName()), messages, false);
+    public static ServerPlayer newPlayerFor(GameTestHelper helper, String name, UUID uuid, @Nullable List<Component> messages) {
+        return newPlayer(helper, new GameProfile(uuid, name), messages, false);
     }
 
     /**

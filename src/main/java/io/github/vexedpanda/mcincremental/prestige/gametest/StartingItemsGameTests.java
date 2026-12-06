@@ -180,7 +180,7 @@ public class StartingItemsGameTests {
     static ServerPlayer rejoin(GameTestHelper helper, ServerPlayer player, List<Component> messages) {
         CompoundTag saved = player.saveWithoutId(new CompoundTag());
         player.discard();
-        ServerPlayer again = GameTests.newPlayerLike(helper, player, messages);
+        ServerPlayer again = GameTests.newPlayerFor(helper, player.getScoreboardName(), player.getUUID(), messages);
         again.load(saved);
         return GameTests.join(helper, again);
     }

@@ -17,6 +17,7 @@ import moze_intel.projecte.api.ItemInfo;
 import moze_intel.projecte.api.proxy.IEMCProxy;
 import io.github.vexedpanda.mcincremental.prestige.run.RunArea;
 import io.github.vexedpanda.mcincremental.prestige.run.RunAreas;
+import io.github.vexedpanda.mcincremental.prestige.run.StartingItems;
 import net.minecraft.gametest.framework.GameTestAssertException;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
@@ -280,25 +281,42 @@ public class PrestigeGameTests {
         helper.succeed();
     }
 
-    @GameTest(template = GameTests.EMPTY_TEMPLATE, batch = "prestige_starting_items", timeoutTicks = 400)
+    @GameTest(template = GameTests.EMPTY_TEMPLATE, batch = "prestige_starting_items", timeoutTicks = 600)
     public static void afterPrestigeEveryPlayerKeepsTheirItemsAndHoldsExactlyOneTablet(GameTestHelper helper) {
-        withWorldRestored(helper, () -> {
-            // a still holds the tablet joining gave; b has lost theirs, so the choice tops it up.
-            ServerPlayer a = GameTests.joinedPlayer(helper, "a");
-            ServerPlayer b = GameTests.joinedPlayer(helper, "b");
-            a.getInventory().add(new ItemStack(Items.DIAMOND, 5));
-            b.getInventory().clearContent();
-            b.getInventory().add(new ItemStack(Items.COBBLESTONE, 10));
+        MinecraftServer server = helper.getLevel().getServer();
+        GameTests.rebuildEmcMap(helper);
+        helper.startSequence()
+                .thenWaitUntil(() -> GameTests.assertEmcMapBuilt(helper))
+                .thenExecute(() -> withWorldRestored(helper, () -> {
+                    // a still holds the tablet joining gave; b has lost theirs, so the choice buys b a new one.
+                    BigInteger cost = StartingItemsGameTests.tabletCost(helper);
+                    BigInteger saved = EmcBarrelPushGameTests.setBalance(server, cost);
+                    try {
+                        List<Component> bMessages = new ArrayList<>();
+                        ServerPlayer a = GameTests.joinedPlayer(helper, "a");
+                        ServerPlayer b = GameTests.joinedRecordingPlayer(helper, "b", bMessages);
+                        a.getInventory().add(new ItemStack(Items.DIAMOND, 5));
+                        b.getInventory().clearContent();
+                        b.getInventory().add(new ItemStack(Items.COBBLESTONE, 10));
 
-            runPrestigeAndChoose(helper);
+                        runPrestigeAndChoose(helper);
 
-            for (ServerPlayer p : new ServerPlayer[] {a, b}) assertHoldsOneTablet(helper, p);
-            helper.assertTrue(a.getInventory().countItem(Items.DIAMOND) == 5, "a's diamonds should be kept");
-            helper.assertTrue(b.getInventory().countItem(Items.COBBLESTONE) == 10, "b's cobblestone should be kept");
-            a.discard();
-            b.discard();
-        });
-        helper.succeed();
+                        for (ServerPlayer p : new ServerPlayer[] {a, b}) assertHoldsOneTablet(helper, p);
+                        helper.assertTrue(a.getInventory().countItem(Items.DIAMOND) == 5, "a's diamonds should be kept");
+                        helper.assertTrue(b.getInventory().countItem(Items.COBBLESTONE) == 10, "b's cobblestone should be kept");
+                        Object[] bought = StartingItemsGameTests.args(bMessages, StartingItems.BOUGHT_KEY);
+                        helper.assertTrue(bought != null && bought[1].equals(cost.toString()),
+                                "b should be told the tablet cost " + cost + ", got " + bMessages);
+                        Object[] summary = args(bMessages, SUMMARY_KEY);
+                        helper.assertTrue(summary != null && summary[1].equals(WorldEmc.balance(server).toString()),
+                                "The summary should show the balance after the purchase, got " + bMessages);
+                        a.discard();
+                        b.discard();
+                    } finally {
+                        EmcBarrelPushGameTests.setBalance(server, saved);
+                    }
+                }))
+                .thenSucceed();
     }
 
     @GameTest(template = GameTests.EMPTY_TEMPLATE, batch = "prestige_item_expired", timeoutTicks = 400)
@@ -422,7 +440,10 @@ public class PrestigeGameTests {
 
     private static ItemStack holdPrestigeItem(ServerPlayer player) {
         ItemStack item = new ItemStack(PrestigeItems.PRESTIGE.get());
+        // Keep what was in that hand (the starting tablet): a lost one would be bought back at the Prestige.
+        ItemStack held = player.getMainHandItem();
         player.setItemInHand(InteractionHand.MAIN_HAND, item);
+        if (!held.isEmpty()) player.getInventory().add(held);
         return item;
     }
 
