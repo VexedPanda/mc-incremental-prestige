@@ -46,8 +46,7 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
  * The Prestige sweep of GregTech machines, a formed GT multiblock and a GT recipe in progress
- * (VexedPanda/Mc-incremental#30). GregTech is optional at runtime (build.gradle), so tests that use its API live in the
- * test source set; they use it to face the controller, check that the structure formed, and power and tick a machine
+ * (VexedPanda/Mc-incremental#30). Tests that use GregTech's API live in the test source set; they use it to face the controller, check that the structure formed, and power and tick a machine
  * through a recipe. Contents go in through NeoForge capabilities, as a pipe would. Block EMC values (but the heatproof casing's) are pinned in
  * {@code src/test/resources/.../pe_custom_conversions/gametest.json}; fluid values in {@code fluid_emc/gametest.json}.
  * The sweep takes only what the world's Knowledge holds, so each test learns what it expects swept.

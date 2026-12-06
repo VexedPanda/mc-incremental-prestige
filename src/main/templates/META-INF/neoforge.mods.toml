@@ -96,8 +96,8 @@ config="${mod_id}.mixins.json"
 
 [[dependencies.${mod_id}]]
     modId="gtceu"
-    type="optional"
-    reason="When GregTech is installed, its machine recipes give GT items EMC values"
+    type="required"
+    reason="GT items get EMC values from GT machine recipes, and Candidate areas list GT ore veins and the resources GT recipes use"
     versionRange="*"
     ordering="AFTER"
     side="BOTH"

@@ -47,7 +47,7 @@ import net.neoforged.neoforge.items.wrapper.InvWrapper;
 final class SweptContents {
     /** Guards against handlers that never run dry (creative sources): extractions per slot or tank. */
     private static final int MAX_PULLS = 64;
-    /** GregTech is optional: {@link GtRecipesInProgress} is only loaded when it is installed. */
+    /** {@link GtRecipesInProgress} is only loaded when GregTech is. */
     private static final boolean GREGTECH_LOADED = ModList.get().isLoaded("gtceu");
 
     private SweptContents() {}

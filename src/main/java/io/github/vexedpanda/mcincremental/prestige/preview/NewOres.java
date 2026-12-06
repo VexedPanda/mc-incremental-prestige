@@ -20,7 +20,7 @@ import net.neoforged.fml.ModList;
  * vanilla tool tags: {@code needs_stone_tool}, {@code needs_iron_tool}, {@code needs_diamond_tool}, none meaning a
  * wooden pickaxe will do), or a GT miner, which mines any ore.</li>
  * </ul>
- * Without GregTech there are no ores, so nothing is new. Server thread only.
+ * Server thread only.
  */
 public final class NewOres {
     private static final boolean GREGTECH_LOADED = ModList.get().isLoaded("gtceu");

@@ -23,8 +23,8 @@ import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 
 /**
- * The GT ores and ore veins in a Candidate area, read from its generated chunks. GregTech is optional: only call this
- * when it is installed ({@code ModList.isLoaded("gtceu")}), and keep every GT type inside this package.
+ * The GT ores and ore veins in a Candidate area, read from its generated chunks. Keep every GT type inside this
+ * package.
  *
  * <p>Ores: every GT {@link OreBlock} in the area's chunks, by material. Veins: GT records every vein it generates
  * (type, origin chunk and centre) in its {@link ServerCache}, whether or not a map mod is installed; a vein is listed
