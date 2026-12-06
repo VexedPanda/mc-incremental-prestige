@@ -65,8 +65,8 @@ public final class PrestigeSummary {
         for (ServerPlayer player : Prestige.players(server)) CandidateNetwork.sendProgress(player, progress);
     }
 
-    /** Tells the player what a Prestige gave: the world's balance went from {@code before} to {@code after}. */
-    static void sendSummary(ServerPlayer player, BigInteger before, BigInteger after) {
-        player.sendSystemMessage(Component.translatable(SUMMARY_KEY, after.subtract(before).toString(), after.toString()));
+    /** Tells the player what a Prestige gave: the sweep {@code gained} EMC, leaving the world's {@code balance}. */
+    static void sendSummary(ServerPlayer player, BigInteger gained, BigInteger balance) {
+        player.sendSystemMessage(Component.translatable(SUMMARY_KEY, gained.toString(), balance.toString()));
     }
 }

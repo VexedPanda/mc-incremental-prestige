@@ -127,6 +127,14 @@ public final class GameTests {
     }
 
     /**
+     * {@link #newPlayer} for an existing account (its name and UUID), as a real rejoin makes; its messages are
+     * recorded in {@code messages} unless that is null.
+     */
+    public static ServerPlayer newPlayerFor(GameTestHelper helper, String name, UUID uuid, @Nullable List<Component> messages) {
+        return newPlayer(helper, new GameProfile(uuid, name), messages, false);
+    }
+
+    /**
      * {@link #joinedPlayer} that can change dimension: mod payloads to it (e.g. ProjectE's knowledge sync on a
      * dimension change) are dropped instead of throwing, since it never negotiated any mod channels.
      */
@@ -141,9 +149,13 @@ public final class GameTests {
 
     private static ServerPlayer newPlayer(GameTestHelper helper, String name, List<Component> messages,
             boolean dropModPayloads) {
+        return newPlayer(helper, new GameProfile(UUID.randomUUID(), name), messages, dropModPayloads);
+    }
+
+    private static ServerPlayer newPlayer(GameTestHelper helper, GameProfile profile, List<Component> messages,
+            boolean dropModPayloads) {
         ServerLevel level = helper.getLevel();
         MinecraftServer server = level.getServer();
-        GameProfile profile = new GameProfile(UUID.randomUUID(), name);
         CommonListenerCookie cookie = CommonListenerCookie.createInitial(profile, false);
         ServerPlayer player = messages == null
                 ? new ServerPlayer(server, level, profile, cookie.clientInformation())

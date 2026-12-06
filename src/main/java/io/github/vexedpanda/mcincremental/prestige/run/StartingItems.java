@@ -1,13 +1,18 @@
 package io.github.vexedpanda.mcincremental.prestige.run;
 
+import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
 import io.github.vexedpanda.mcincremental.prestige.Config;
 import io.github.vexedpanda.mcincremental.prestige.McIncrementalPrestige;
+import io.github.vexedpanda.mcincremental.prestige.emc.ItemEmc;
+import io.github.vexedpanda.mcincremental.prestige.emc.WorldEmc;
+import net.minecraft.network.chat.Component;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -19,9 +24,13 @@ import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 /**
  * Starting items ({@link Config#STARTING_ITEMS}): at the start of every Run, and on every join (first join, rejoin,
  * respawn, dimension change), every player is given any they don't hold. Players keep their inventory through a
- * Prestige, so it is always a top-up: no one piles up duplicates. Each must still be worth 0 EMC (the Pack pins the
- * Transmutation Tablet at 0): one stashed in an ender chest, the Run area or an EMC intake is credited and then
- * replaced by the next top-up. Server thread only.
+ * Prestige, so it is always a top-up: no one piles up duplicates. Each player's first top-up is free; after that, a
+ * replacement is bought from the world's EMC balance at its EMC value, and the player is told what it cost. One left
+ * in the Run area or an ender chest is credited by the Prestige sweep and bought back by the top-up that follows, so
+ * the round trip costs nothing; one burnt or put in an EMC intake was already credited. If the balance can't pay, the
+ * item is not given and the player is told what it costs; the next top-up tries again. A player holding one of an
+ * item's substitutes ({@link Config#STARTING_ITEM_SUBSTITUTES}, by default the Crafting Transmutation Tablet for the
+ * Transmutation Tablet) counts as holding it. Server thread only.
  */
 @EventBusSubscriber(modid = McIncrementalPrestige.MODID)
 public final class StartingItems {
@@ -40,11 +49,46 @@ public final class StartingItems {
      * start of a Run chosen from Candidate areas and a player catching up on a missed Prestige.
      */
     public static void topUp(ServerPlayer player) {
+        MinecraftServer server = player.getServer();
+        StartingItemsData data = StartingItemsData.get(server);
+        boolean free = !data.hadFreeItems(player.getUUID());
         for (Item item : configured()) {
-            if (!player.getInventory().contains(new ItemStack(item))) {
-                player.getInventory().placeItemBackInInventory(new ItemStack(item));
+            ItemStack stack = new ItemStack(item);
+            if (holds(player, item)) continue;
+            BigInteger cost = ItemEmc.stackValue(stack);
+            if (free || cost.signum() == 0) {
+                player.getInventory().placeItemBackInInventory(stack);
+            } else if (WorldEmc.removeEmc(server, cost)) {
+                Component name = stack.getHoverName(); // giving the stack empties it
+                player.getInventory().placeItemBackInInventory(stack);
+                player.sendSystemMessage(Component.translatable(BOUGHT_KEY, name, cost.toString(),
+                        WorldEmc.balance(server).toString()));
+            } else {
+                player.sendSystemMessage(Component.translatable(CANT_AFFORD_KEY, stack.getHoverName(), cost.toString(),
+                        WorldEmc.balance(server).toString()));
             }
         }
+        data.markFreeItemsGiven(player.getUUID());
+    }
+
+    /** Sent when a replacement is bought: the item, its cost and the balance left. */
+    public static final String BOUGHT_KEY = McIncrementalPrestige.MODID + ".starting_items.bought";
+    /** Sent when the balance can't pay for a replacement: the item, its cost and the balance. */
+    public static final String CANT_AFFORD_KEY = McIncrementalPrestige.MODID + ".starting_items.cant_afford";
+
+    /** Whether the player holds the item, or one of its substitutes, anywhere in their inventory, armour or offhand. */
+    private static boolean holds(ServerPlayer player, Item item) {
+        if (player.getInventory().contains(new ItemStack(item))) return true;
+        ResourceLocation id = BuiltInRegistries.ITEM.getKey(item);
+        for (String pair : Config.STARTING_ITEM_SUBSTITUTES.get()) {
+            String[] parts = pair.split("=", -1);
+            if (parts.length != 2 || !id.equals(ResourceLocation.tryParse(parts[0]))) continue;
+            Optional<Item> substitute = Optional.ofNullable(ResourceLocation.tryParse(parts[1]))
+                    .flatMap(BuiltInRegistries.ITEM::getOptional);
+            // A substitute from a mod that isn't installed is simply never held.
+            if (substitute.isPresent() && player.getInventory().contains(new ItemStack(substitute.get()))) return true;
+        }
+        return false;
     }
 
     private static List<Item> configured() {

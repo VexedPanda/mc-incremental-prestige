@@ -193,7 +193,7 @@ public class PrestigeSweepInventoryGameTests {
                         player.getEnderChestInventory().setItem(0, new ItemStack(Items.DIAMOND, 3));
                         player.getEnderChestInventory().setItem(13, emerald.copyWithCount(4));
                         player.getEnderChestInventory().setItem(26, new ItemStack(Items.IRON_INGOT, 10));
-                        // The player holds only the starting tablet, worth 0, so the ender chest is the whole credit.
+                        // The player holds only the starting tablet, which is kept (not credited), so the ender chest is the whole credit.
                         BigInteger before = WorldEmc.balance(server);
 
                         PrestigeGameTests.runPrestigeAndChoose(helper);

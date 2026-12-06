@@ -180,9 +180,9 @@ public class MissedPrestigeGameTests {
         return saved;
     }
 
-    /** The player logs back in: a new player entity loaded from their save joins. */
+    /** The player logs back in: a new player entity for the same account, loaded from their save, joins. */
     static ServerPlayer rejoin(GameTestHelper helper, String name, CompoundTag saved) {
-        ServerPlayer again = GameTests.newPlayer(helper, name);
+        ServerPlayer again = GameTests.newPlayerFor(helper, name, saved.getUUID("UUID"), null);
         again.load(saved);
         return GameTests.join(helper, again);
     }

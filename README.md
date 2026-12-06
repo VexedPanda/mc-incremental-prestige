@@ -22,7 +22,7 @@ NeoForge 1.21.1. It requires [ProjectE](https://www.curseforge.com/minecraft/mc-
 - **Discovery:** a resource with EMC enters the world's Knowledge on its own, with no Transmutation Table step, and everyone is told in chat: when a player picks it up, crafts, smelts or trades for it, when an EMC intake or the Prestige sweep converts it, or when a scan every 30 s finds it in a player's inventory or in a container or tank in the Run area's loaded chunks. Anything with no EMC (water) is never discovered.
 - **EMC barrel:** a block linked to the world's EMC balance. It hands out one configured learned item or fluid, paid for from the balance, or a free fluid (one the fluid EMC data lists at 0, such as water), which needs no Knowledge and costs nothing, without limit; it only outputs. Pipes can pull from it, and it pushes its output into the blocks on all 6 sides every 4 ticks (a stack of the item, or as much of the fluid as they take), so it feeds GT pipes and machines, which don't pull; never into another EMC barrel or an EMC intake.
 - **EMC intake:** the way into EMC. Any item or fluid with an EMC value that is piped in, or right-clicked in (a whole held stack, or a bucket emptied), is converted at its full value into the world's balance and discovered. Items and fluids with no value (water) are refused and stay in the pipe. Crafted from a hopper and a redstone dust.
-- **Starting items:** every Run, and every join, makes sure players hold the configured starting items, never a duplicate (by default a Transmutation Tablet).
+- **Starting items:** every Run, and every join, makes sure players hold the configured starting items, never a duplicate (by default a Transmutation Tablet). A player's first ones are free; a replacement is bought from the world's EMC at its EMC value, with a chat message saying what it cost (or, if the balance can't pay, what it would cost: none is given until it can).
 - **Singleplayer performance:** the simulation distance is capped to the Run area.
 - **GregTech EMC values:** a ProjectE EMC mapper values GT items from their GT machine recipes, recycling and decomposition included (inputs' cost, fluids at their `fluid_emc` values; an unlisted fluid, such as a molten metal, at the value its own GT recipes give it), so machines, circuits and parts can be transmuted, and the Prestige sweep converts them back into EMC. Each recipe's cost is split across all its outputs (chanced ones at their expected amount), so its outputs are worth no more than its inputs: outputs valued elsewhere keep their value and the rest goes to the outputs the recipe values, in fixed proportions found before ProjectE's mapping (see [`docs/gt-recipe-emc.md`](docs/gt-recipe-emc.md), including what still makes EMC). Leaf materials no recipe makes (sulfur, titanium, ...) still need a price in ProjectE's `custom_emc.json`. A recipe's EU and machine time are added to its cost at built-in per-tier rates (time: 4 EMC per machine-second at LV, doubling each tier), and crafting-table recipes that use a GT tool are mapped too, with the tool not consumed; a machine route cheaper than such a craft (the lathe making a rod and small dusts) then sets the price, and so does a recipe making an output for less than another route values it at (desulfurizing a fuel that a distillery prices high). ProjectE's `config/ProjectE/mapping.toml` can turn it off (`mappers.GTRecipeMapper.enabled`).
 
@@ -32,7 +32,8 @@ Design notes: [`docs/prestige-sweep.md`](docs/prestige-sweep.md), [`docs/candida
 
 | File | Key | Default | Meaning |
 |---|---|---|---|
-| `config/mcincremental_prestige-common.toml` | `startingItems` | `projecte:transmutation_tablet` | Items every player is given at each Run start and join. Only given to players who don't hold one. Give each 0 EMC (ProjectE's `custom_emc.json`): one stashed in an ender chest, the Run area or an EMC intake is credited, then replaced |
+| `config/mcincremental_prestige-common.toml` | `startingItems` | `projecte:transmutation_tablet` | Items every player is given at each Run start and join. Only given to players who don't hold one. Free the first time; after that each replacement costs its EMC value from the world's balance, so one left in the Run area is swept, then bought back for what it gave |
+| `config/mcincremental_prestige-common.toml` | `startingItemSubstitutes` | `projecte:transmutation_tablet=craftingtransmutationtablet:crafting_transmutation_tablet` | `starting_item=substitute` pairs: a player holding the substitute counts as holding the starting item, so is not given (or charged for) one |
 | `<world>/serverconfig/mcincremental_prestige-server.toml` | `runArea.radiusChunks` | 1 (3×3) | Run area radius in chunks |
 | | `runArea.minDistanceChunks` | 64 | Minimum distance between Run areas, and between Candidate areas |
 | | `runArea.sweepMarginChunks` | 1 | Extra chunks around the area that the sweep covers |
@@ -47,7 +48,7 @@ Fluid EMC values are data-driven: `data/<namespace>/fluid_emc/*.json` with `{"em
 ./gradlew runGameTestServer     # NeoForge GameTests, including a GregTech multiblock sweep
 ```
 
-`runGameTestServer` first copies `src/test/config/` into `run/config/` (the Pack's 0-EMC Transmutation Tablet, which only ProjectE's `custom_emc.json` can set).
+`runGameTestServer` first copies `src/test/config/` into `run/config/` (Pack EMC values the tests need, which only ProjectE's `custom_emc.json` can set).
 
 Requires Java 21. ProjectE and the pinned GregTech jar are downloaded by the build. CI runs both commands on every push and PR.
 
