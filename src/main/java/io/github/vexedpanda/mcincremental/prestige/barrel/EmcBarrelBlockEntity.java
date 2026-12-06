@@ -32,7 +32,8 @@ import org.jetbrains.annotations.Nullable;
 
 /**
  * An EMC barrel: linked to the world's EMC balance and Knowledge (ADR-0004, no owner), configured to hand out one
- * learned item or one learned fluid (configuring one clears the other). It only outputs; the EMC intake is the way in.
+ * learned item or one learned (or free) fluid (configuring one clears the other). It only outputs; the EMC intake is
+ * the way in.
  * It stores no items, fluid or EMC itself; the capabilities registered in {@link EmcBarrels} do all the work against
  * {@link WorldEmc}, so it works with no player online. Besides being drained by pipes and machines, it pushes its output
  * into its neighbours every {@link #PUSH_INTERVAL_TICKS} ticks ({@link #pushToNeighbours()}), like a GT machine's
@@ -96,13 +97,15 @@ public class EmcBarrelBlockEntity extends BlockEntity {
 
     /**
      * Configures the barrel to hand out {@code fluid} (its source), if the world knows it and it has an EMC value
-     * ({@link FluidEmc}).
+     * ({@link FluidEmc}), or if it is a free fluid ({@link FluidEmc#isFree}, such as water), which needs no Knowledge:
+     * it can't be discovered, since the EMC intake refuses it.
      *
      * @return whether the barrel is now configured to it
      */
     public boolean configureFluid(Fluid fluid) {
         MinecraftServer server = server();
-        if (server == null || !FluidEmc.hasValue(fluid) || !WorldEmc.knowsFluid(server, fluid)) return false;
+        if (server == null) return false;
+        if (!FluidEmc.isFree(fluid) && !(FluidEmc.hasValue(fluid) && WorldEmc.knowsFluid(server, fluid))) return false;
         this.fluid = FluidEmc.source(fluid);
         item = null;
         setChanged();

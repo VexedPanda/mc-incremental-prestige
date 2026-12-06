@@ -129,6 +129,32 @@ public class EmcBarrelPushGameTests {
                 .thenSucceed();
     }
 
+    /** Water is a free fluid (listed at 0): the barrel pushes it with the world balance at 0, unlearned, debiting nothing. */
+    @GameTest(template = GameTests.EMPTY_TEMPLATE, batch = "emc_barrel_push_free_fluid", timeoutTicks = 400)
+    public static void freeWaterIsPushedIntoACauldronWithNoEmcOrKnowledge(GameTestHelper helper) {
+        MinecraftServer server = helper.getLevel().getServer();
+        BigInteger[] saved = new BigInteger[1];
+        BigInteger[] before = new BigInteger[1];
+        helper.startSequence()
+                .thenExecute(() -> {
+                    helper.setBlock(ABOVE, Blocks.CAULDRON);
+                    helper.setBlock(BARREL, EmcBarrels.BLOCK.get());
+                    WorldEmc.forgetFluid(server, Fluids.WATER);
+                    saved[0] = setBalance(server, BigInteger.ZERO);
+                    before[0] = EmcBarrelFluidGameTests.milliBalance(server);
+                    EmcBarrelGameTests.configure(helper, Items.WATER_BUCKET);
+                })
+                .thenWaitUntil(() -> helper.assertBlockPresent(Blocks.WATER_CAULDRON, ABOVE))
+                .thenExecute(() -> {
+                    BigInteger delta = EmcBarrelFluidGameTests.milliBalance(server).subtract(before[0]);
+                    BigInteger balance = WorldEmc.balance(server);
+                    removeBarrelAndRestore(helper, server, saved[0]);
+                    helper.assertTrue(delta.signum() == 0 && balance.signum() == 0,
+                            "Pushing free water should debit nothing, changed by " + delta + " thousandths, balance " + balance);
+                })
+                .thenSucceed();
+    }
+
     /** Sets the world balance to exactly {@code balance} and returns the balance it replaced. */
     static BigInteger setBalance(MinecraftServer server, BigInteger balance) {
         BigInteger saved = WorldEmc.balance(server);
