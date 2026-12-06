@@ -34,7 +34,7 @@ import net.neoforged.neoforge.common.ItemAbilities;
 
 /**
  * {@link NewOres} for GT ores: maps a GT material to its stone ore block, what mining that block drops and the
- * pickaxes and miners that harvest it. GregTech is optional: only call this when it is installed.
+ * pickaxes and miners that harvest it.
  */
 public final class GtNewOres {
     private GtNewOres() {}

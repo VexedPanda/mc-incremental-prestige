@@ -19,8 +19,7 @@ import net.neoforged.neoforge.fluids.crafting.SizedFluidIngredient;
  * The inputs a GregTech machine has consumed for the recipe it is still running (#30). GT takes a recipe's inputs out
  * of the machine's slots and tanks when the recipe starts and records them in the machine's {@link RecipeLogic}
  * ({@link RecipeLogic#getConsumedInputs()}); a multiblock records them on its controller. No NeoForge capability
- * exposes them, so the Prestige sweep reads them here. GregTech is optional: only call this when it is installed
- * ({@code ModList.isLoaded("gtceu")}), and keep every GT type inside this package.
+ * exposes them, so the Prestige sweep reads them here. Keep every GT type inside this package.
  */
 public final class GtRecipesInProgress {
     private GtRecipesInProgress() {}

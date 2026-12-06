@@ -9,22 +9,27 @@ import com.gregtechceu.gtceu.api.recipe.GTRecipe;
 import com.gregtechceu.gtceu.api.recipe.GTRecipeType;
 import com.gregtechceu.gtceu.api.recipe.content.Content;
 
+import io.github.vexedpanda.mcincremental.prestige.McIncrementalPrestige;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.RecipeHolder;
 import net.minecraft.world.item.crafting.RecipeManager;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.event.OnDatapackSyncEvent;
+import net.neoforged.neoforge.event.server.ServerStartedEvent;
 
 /**
  * The items GregTech machine recipes take as direct item inputs: what makes a block a resource worth listing as
- * undiscovered (VexedPanda/Mc-incremental#128). Every item input counts, consumed or not (molds, circuits), with tag
- * ingredients expanded; GT's recycling categories ({@code *_recycling}: macerator, arc furnace and extractor recycling)
- * don't, as they take nearly any GT-made item. Keep every GT type inside this package.
+ * undiscovered (VexedPanda/Mc-incremental#128; the rule is in {@code docs/candidate-areas.md}, "Undiscovered blocks").
+ * Keep every GT type inside this package.
  *
- * <p>The set is read from the server's recipes on first use and kept until a datapack reload replaces the server's
- * {@link RecipeManager} (which also rebinds the tags the ingredients expand). Server thread only.
+ * <p>The set is read when the server starts and again after a datapack reload, so the candidate search's lookups never
+ * pay for it. A lookup against a {@link RecipeManager} other than the one read (which a reload replaces, also rebinding
+ * the tags the ingredients expand) reads it again first. Server thread only.
  */
+@EventBusSubscriber(modid = McIncrementalPrestige.MODID)
 public final class GtRecipeInputs {
     private static RecipeManager readFrom;
     private static Set<Item> inputs = Set.of();
@@ -32,13 +37,28 @@ public final class GtRecipeInputs {
     private GtRecipeInputs() {}
 
     /** Whether some GT machine recipe, recycling aside, takes this item as an input. */
-    public static boolean uses(MinecraftServer server, Item item) {
-        RecipeManager recipes = server.getRecipeManager();
-        if (recipes != readFrom) {
-            inputs = read(recipes);
-            readFrom = recipes;
-        }
+    public static boolean uses(RecipeManager recipes, Item item) {
+        if (recipes != readFrom) warm(recipes, "lookup");
         return inputs.contains(item);
+    }
+
+    @SubscribeEvent
+    static void onServerStarted(ServerStartedEvent event) {
+        warm(event.getServer().getRecipeManager(), "server start");
+    }
+
+    /** After a datapack reload (no player: the sync to everyone), once the new recipes and tags are in place. */
+    @SubscribeEvent
+    static void onDatapackSync(OnDatapackSyncEvent event) {
+        if (event.getPlayer() == null) warm(event.getPlayerList().getServer().getRecipeManager(), "datapack reload");
+    }
+
+    private static void warm(RecipeManager recipes, String reason) {
+        long start = System.nanoTime();
+        inputs = read(recipes);
+        readFrom = recipes;
+        McIncrementalPrestige.LOGGER.info("GT recipe inputs ({}): {} items, read in {} ms", reason, inputs.size(),
+                (System.nanoTime() - start) / 1_000_000);
     }
 
     private static Set<Item> read(RecipeManager recipes) {

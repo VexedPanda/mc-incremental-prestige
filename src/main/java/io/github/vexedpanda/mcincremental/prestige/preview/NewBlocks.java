@@ -28,7 +28,7 @@ public final class NewBlocks {
         for (ResourceLocation id : preview.blocks()) {
             ItemStack stack = BuiltInRegistries.ITEM.getOptional(id).map(item -> new ItemStack(item)).orElse(ItemStack.EMPTY);
             if (!stack.isEmpty() && IEMCProxy.INSTANCE.hasValue(stack) && !WorldEmc.knows(server, stack)
-                    && GtRecipeInputs.uses(server, stack.getItem())) found.add(id);
+                    && GtRecipeInputs.uses(server.getRecipeManager(), stack.getItem())) found.add(id);
         }
         return preview.withNewBlocks(List.copyOf(found));
     }

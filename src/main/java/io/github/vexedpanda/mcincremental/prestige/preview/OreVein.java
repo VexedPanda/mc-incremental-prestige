@@ -10,7 +10,7 @@ import net.minecraft.resources.ResourceLocation;
 /**
  * A GT ore vein found in a Candidate area: its vein type (the GT ore definition's id, e.g. {@code gtceu:magnetite_vein})
  * and the ore materials of that vein actually found in the area's blocks (GT material ids, e.g. {@code gtceu:gold}),
- * sorted. Holds no GregTech types, so it works without GT installed.
+ * sorted. Holds no GregTech types.
  */
 public record OreVein(ResourceLocation type, List<ResourceLocation> materials) {
     public static final Codec<OreVein> CODEC = RecordCodecBuilder.create(i -> i.group(

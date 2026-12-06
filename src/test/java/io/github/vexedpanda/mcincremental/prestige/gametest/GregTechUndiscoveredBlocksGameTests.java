@@ -49,7 +49,7 @@ public class GregTechUndiscoveredBlocksGameTests {
             all.addAll(unused);
             return all;
         }, preview -> {
-            // Oak logs are a tag input (#minecraft:logs), so this also covers tag ingredients.
+            // Tag ingredients: GtRecipeInputsGameTests.
             for (BlockState state : used) {
                 helper.assertTrue(preview.newBlocks().contains(id(state)),
                         id(state) + " is a GT recipe input, so it should be undiscovered, got " + preview.newBlocks());
