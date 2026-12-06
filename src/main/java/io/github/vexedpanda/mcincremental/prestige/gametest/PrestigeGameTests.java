@@ -471,7 +471,7 @@ public class PrestigeGameTests {
      * happens. {@link #withWorldRestored} does this for one step. Candidate areas left offered (by this test, or by
      * an earlier run's test that failed mid-choice) are withdrawn now and again on restore, so a {@code /prestige}
      * offers fresh candidates instead of re-rolling. Every Dimension gate is closed and pinned ({@link
-     * DimensionGates#pin}: learning their items opens nothing) until the restore, which puts the gate state back, so a Prestige offers only Overworld candidates whatever an earlier test (or an earlier run in
+     * DimensionGates#pinned}: discovering their items opens nothing) until the restore, which puts the gate state back, so a Prestige offers only Overworld candidates whatever an earlier test (or an earlier run in
      * the persistent test world) opened; a Nether test opens the Nether's gate itself ({@link
      * NetherRunGameTests#openNether}).
      */
@@ -481,7 +481,7 @@ public class PrestigeGameTests {
         CandidateSearch.resetSeams();
         CompoundTag gates = DimensionGates.saveState(server);
         DimensionGates.loadState(server, new CompoundTag());
-        DimensionGates.pin(true);
+        DimensionGates.Pin pin = DimensionGates.pinned();
         ServerLevel level = server.overworld();
         WorldBorder border = level.getWorldBorder();
         double x = border.getCenterX(), z = border.getCenterZ(), size = border.getSize();
@@ -490,7 +490,7 @@ public class PrestigeGameTests {
         return () -> {
             CandidateAreas.withdraw(server);
             CandidateSearch.resetSeams();
-            DimensionGates.pin(false);
+            pin.close();
             DimensionGates.loadState(server, gates);
             border.setCenter(x, z);
             border.setSize(size);

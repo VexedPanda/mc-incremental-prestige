@@ -12,6 +12,7 @@ import java.util.Set;
 import io.github.vexedpanda.mcincremental.prestige.McIncrementalPrestige;
 import io.github.vexedpanda.mcincremental.prestige.controller.CandidateArea;
 import io.github.vexedpanda.mcincremental.prestige.controller.CandidateAreas;
+import io.github.vexedpanda.mcincremental.prestige.controller.CandidateSearch;
 import io.github.vexedpanda.mcincremental.prestige.controller.ClosedDimension;
 import io.github.vexedpanda.mcincremental.prestige.emc.WorldEmc;
 import io.github.vexedpanda.mcincremental.prestige.gate.DimensionGates;
@@ -37,6 +38,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.RandomSource;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ChunkPos;
@@ -217,6 +219,26 @@ public class NetherRunGameTests {
                         + "last Overworld area / 8, chunk (100, -100), ignoring Overworld areas; got " + candidate.centre() + ", " + d + " away");
             }
 
+            // After an End Run and still no Nether Run, the Nether still starts from the last Overworld area / 8, never
+            // from the End area / 8 (chunk (625, 625)); and the End, after a Nether Run with no End Run yet, from the
+            // last Overworld area (800, -800), already past the main island, never from the Nether area x 8.
+            List<RunArea> withEnd = new ArrayList<>(overworld);
+            withEnd.add(new RunArea(Level.END, new ChunkPos(5000, 5000), 1));
+            RunAreas.replaceVisited(server, withEnd);
+            for (RunArea candidate : RunAreas.candidates(server, Level.NETHER, 3, CandidateAreas.pickingRandom(server.overworld()), List.of())) {
+                int d = chebyshev(candidate.centre(), new ChunkPos(100, -100));
+                helper.assertTrue(d <= 2 * min + 2, "After an End Run, Nether candidates should still start from the last "
+                        + "Overworld area / 8, chunk (100, -100), not the End area; got " + candidate.centre() + ", " + d + " away");
+            }
+            List<RunArea> withNetherOnly = new ArrayList<>(overworld);
+            withNetherOnly.add(new RunArea(Level.NETHER, new ChunkPos(-300, 600), 1));
+            RunAreas.replaceVisited(server, withNetherOnly);
+            for (RunArea candidate : RunAreas.candidates(server, Level.END, 3, c -> false)) {
+                int d = chebyshev(candidate.centre(), new ChunkPos(800, -800));
+                helper.assertTrue(d <= 2 * min + 2, "After a Nether Run, End candidates should start from the last Overworld "
+                        + "area (800, -800), not the Nether area x 8; got " + candidate.centre() + ", " + d + " away");
+            }
+
             // Once the Nether has had a Run, its areas keep away from it and start from it.
             RunArea earlier = new RunArea(Level.NETHER, new ChunkPos(-300, 600), 1);
             List<RunArea> withNether = new ArrayList<>(overworld);
@@ -259,6 +281,20 @@ public class NetherRunGameTests {
         helper.succeed();
     }
 
+    @GameTest(template = GameTests.EMPTY_TEMPLATE, batch = "nether_picker_resumes", timeoutTicks = 1200)
+    public static void aPickStoppedAfterEveryAttemptPicksTheSameAreasAsOneInOneGo(GameTestHelper helper) {
+        MinecraftServer server = helper.getLevel().getServer();
+        // The real Nether, with its real lava-sea rule: some attempts fail it, so the pick takes more than 3 attempts.
+        List<RunArea> inOneGo = RunAreas.candidates(server, Level.NETHER, 3, RandomSource.create(4242), List.of());
+        RunAreas.Picker picker = RunAreas.picker(server, Level.NETHER, 3, RandomSource.create(4242), List.of());
+        int steps = 1;
+        while (!picker.advance(() -> true)) steps++;
+        helper.assertTrue(picker.picked().equals(inOneGo),
+                "A pick stopped after every attempt should pick " + inOneGo + ", got " + picker.picked());
+        helper.assertTrue(steps >= 3, "Precondition: the pick was spread over several steps, got " + steps);
+        helper.succeed();
+    }
+
     @GameTest(template = GameTests.EMPTY_TEMPLATE, batch = "nether_lava_check", timeoutTicks = 1200)
     public static void aLavaSeaCentreIsOneWhoseGeneratedFloorIsLava(GameTestHelper helper) {
         ServerLevel nether = helper.getLevel().getServer().getLevel(Level.NETHER);
@@ -284,12 +320,40 @@ public class NetherRunGameTests {
     @GameTest(template = GameTests.EMPTY_TEMPLATE, batch = "nether_fortress", timeoutTicks = 2400)
     public static void whileBlazePowderIsUndiscoveredANetherCandidateHoldsAFortress(GameTestHelper helper) {
         MinecraftServer server = helper.getLevel().getServer();
-        Structure fortress = server.registryAccess().registryOrThrow(Registries.STRUCTURE).getOrThrow(BuiltinStructures.FORTRESS);
         List<Runnable> undo = new ArrayList<>();
         int[] located = {0};
-        // The GameTest world generates no structures, so stand in for the locator: it starts a fortress in the chunk at
-        // the point asked about, as worldgen would (a start, and the chunk's reference to it), and finds it there.
-        RunAreas.StructureLocator locator = (level, structures, from) -> {
+        RunAreas.StructureLocator locator = fortressLocator(helper, located, undo);
+        withNetherRunRestored(helper, () -> RunAreas.withStructureLocator(locator, () -> {
+            try {
+                GameTests.withKnowledge(server, List.of(), () -> CandidateAreaGameTests.reRoll(helper, 2301));
+
+                List<CandidateArea> nether = CandidateAreas.offeredByDimension(server).get(Level.NETHER);
+                helper.assertTrue(nether != null && nether.size() == 3, "The Nether should offer 3 candidates, got " + nether);
+                helper.assertTrue(located[0] > 0, "With Blaze Powder undiscovered, a fortress should be sought");
+                helper.assertTrue(nether.stream().anyMatch(c -> c.preview().structures().contains(FORTRESS)),
+                        "With Blaze Powder undiscovered, a Nether candidate should hold a fortress, got "
+                                + nether.stream().map(c -> c.area().centre() + " " + c.preview().structures()).toList());
+
+                located[0] = 0;
+                GameTests.withKnowledge(server, List.of(new ItemStack(Items.BLAZE_POWDER)), () -> CandidateAreaGameTests.reRoll(helper, 2302));
+                helper.assertTrue(located[0] == 0 && CandidateAreas.offeredByDimension(server).get(Level.NETHER).size() == 3,
+                        "With Blaze Powder known, no fortress should be sought, got " + located[0] + " searches");
+            } finally {
+                undo.forEach(Runnable::run);
+            }
+        }));
+        helper.succeed();
+    }
+
+    /**
+     * The GameTest world generates no structures, so this stands in for the locator: it starts a fortress in the chunk
+     * at the point asked about, as worldgen would (a start, and the chunk's reference to it), and finds it there,
+     * counting its searches in {@code located} and adding what removes each start to {@code undo}.
+     */
+    private static RunAreas.StructureLocator fortressLocator(GameTestHelper helper, int[] located, List<Runnable> undo) {
+        Structure fortress = helper.getLevel().getServer().registryAccess().registryOrThrow(Registries.STRUCTURE)
+                .getOrThrow(BuiltinStructures.FORTRESS);
+        return (level, structures, from) -> {
             located[0]++;
             helper.assertTrue(level.dimension().equals(Level.NETHER) && structures.stream().anyMatch(h -> h.is(BuiltinStructures.FORTRESS)),
                     "Only Nether fortresses should be sought, got " + structures + " in " + level.dimension().location());
@@ -307,21 +371,33 @@ public class NetherRunGameTests {
             });
             return Optional.of(chunk);
         };
+    }
+
+    @GameTest(template = GameTests.EMPTY_TEMPLATE, batch = "nether_fortress_fresh", timeoutTicks = 2400)
+    public static void theFortressBiasIsReadAgainWhenTheParkedSearchResumes(GameTestHelper helper) {
+        MinecraftServer server = helper.getLevel().getServer();
+        List<Runnable> undo = new ArrayList<>();
+        int[] located = {0};
+        RunAreas.StructureLocator locator = fortressLocator(helper, located, undo);
         withNetherRunRestored(helper, () -> RunAreas.withStructureLocator(locator, () -> {
             try {
-                GameTests.withKnowledge(server, List.of(), () -> CandidateAreaGameTests.reRoll(helper, 2301));
+                // Blaze Powder known when the search starts: no fortress sought. Cancelled at once, so the search is
+                // parked with nothing previewed.
+                GameTests.withKnowledge(server, List.of(new ItemStack(Items.BLAZE_POWDER)), () -> {
+                    server.overworld().getRandom().setSeed(2303);
+                    CandidateSearchGameTests.startPrestige(helper);
+                    helper.assertTrue(CandidateAreaGameTests.cancel(helper) == 1, "Precondition: the Prestige is cancelled mid-search");
+                    helper.assertTrue(CandidateSearch.isSearchingInBackground(server), "Precondition: the search is parked");
+                });
+                // Blaze Powder gone (forgotten) by the next Prestige: the resumed search seeks a fortress again.
+                GameTests.withKnowledge(server, List.of(), () -> PrestigeGameTests.runPrestigeCommand(helper));
 
                 List<CandidateArea> nether = CandidateAreas.offeredByDimension(server).get(Level.NETHER);
                 helper.assertTrue(nether != null && nether.size() == 3, "The Nether should offer 3 candidates, got " + nether);
-                helper.assertTrue(located[0] > 0, "With Blaze Powder undiscovered, a fortress should be sought");
+                helper.assertTrue(located[0] > 0, "With Blaze Powder no longer known when the parked search resumes, a fortress should be sought");
                 helper.assertTrue(nether.stream().anyMatch(c -> c.preview().structures().contains(FORTRESS)),
-                        "With Blaze Powder undiscovered, a Nether candidate should hold a fortress, got "
+                        "A resumed Nether candidate should hold a fortress, got "
                                 + nether.stream().map(c -> c.area().centre() + " " + c.preview().structures()).toList());
-
-                located[0] = 0;
-                GameTests.withKnowledge(server, List.of(new ItemStack(Items.BLAZE_POWDER)), () -> CandidateAreaGameTests.reRoll(helper, 2302));
-                helper.assertTrue(located[0] == 0 && CandidateAreas.offeredByDimension(server).get(Level.NETHER).size() == 3,
-                        "With Blaze Powder known, no fortress should be sought, got " + located[0] + " searches");
             } finally {
                 undo.forEach(Runnable::run);
             }

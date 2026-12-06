@@ -134,6 +134,11 @@ public final class GameTests {
         return join(helper, newPlayer(helper, name, null, true));
     }
 
+    /** {@link #joinedRecordingPlayer} that can change dimension, as {@link #joinedTravellingPlayer}. */
+    public static ServerPlayer joinedRecordingTravellingPlayer(GameTestHelper helper, String name, List<Component> messages) {
+        return join(helper, newPlayer(helper, name, messages, true));
+    }
+
     private static ServerPlayer newPlayer(GameTestHelper helper, String name, List<Component> messages,
             boolean dropModPayloads) {
         ServerLevel level = helper.getLevel();

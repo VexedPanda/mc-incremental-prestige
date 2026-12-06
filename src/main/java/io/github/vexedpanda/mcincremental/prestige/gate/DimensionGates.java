@@ -13,6 +13,7 @@ import moze_intel.projecte.api.ItemInfo;
 import net.minecraft.ChatFormatting;
 import net.minecraft.advancements.AdvancementHolder;
 import net.minecraft.advancements.AdvancementProgress;
+import net.minecraft.advancements.CriterionProgress;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
@@ -36,21 +37,21 @@ import net.neoforged.neoforge.event.server.ServerStartedEvent;
  *
  * <p>Checked whenever Knowledge grows ({@link WorldEmc} calls {@link #knowledgeGrew}) and once on server start, for
  * worlds that already pass a gate. A latched requirement is awarded at once to every player as its gate advancement's
- * criterion; a gate that opens is announced to everyone. Players who weren't there catch up when they log in
+ * criterion (the last one waits while a gate it depends on is closed); a gate that opens is announced to everyone. Players who weren't there catch up when they log in
  * ({@link PrestigeAdvancements}). Server thread only.
  */
 @EventBusSubscriber(modid = McIncrementalPrestige.MODID)
 public final class DimensionGates {
     /** The Nether's gate: Obsidian and Flint and Steel, a portal's worth. */
     public static final DimensionGate NETHER = new DimensionGate(Level.NETHER,
-            List.of(Items.OBSIDIAN, Items.FLINT_AND_STEEL), Optional.empty(), PrestigeAdvancements.id("nether"), true);
+            List.of(Items.OBSIDIAN, Items.FLINT_AND_STEEL), Optional.empty(), PrestigeAdvancements.id("nether"));
     /**
      * The End's gate: an Eye of Ender, Blaze Powder and an Ender Pearl, and only once the Nether's is open, so a traded
      * ender pearl can't skip the Nether.
      */
     public static final DimensionGate END = new DimensionGate(Level.END,
             List.of(Items.ENDER_EYE, Items.BLAZE_POWDER, Items.ENDER_PEARL), Optional.of(Level.NETHER),
-            PrestigeAdvancements.id("end"), false);
+            PrestigeAdvancements.id("end"));
     /** Every gate, each after any gate it depends on, so one check can open a gate and then the next. */
     public static final List<DimensionGate> GATES = List.of(NETHER, END);
 
@@ -60,14 +61,6 @@ public final class DimensionGates {
 
     /** Every Run dimension, in the order a Prestige offers them (and numbers their Candidate areas). */
     public static final List<ResourceKey<Level>> RUN_DIMENSIONS = List.of(Level.OVERWORLD, Level.NETHER, Level.END);
-
-    /**
-     * Whether a Prestige offers Candidate areas in the dimension: it is open ({@link #isOpen}) and its Runs are
-     * implemented ({@link DimensionGate#runsAvailable}; the Overworld's always are).
-     */
-    public static boolean offersRuns(MinecraftServer server, ResourceKey<Level> dimension) {
-        return isOpen(server, dimension) && gate(dimension).map(DimensionGate::runsAvailable).orElse(true);
-    }
 
     /** The dimension's gate, if it has one (the Overworld has none). */
     public static Optional<DimensionGate> gate(ResourceKey<Level> dimension) {
@@ -104,7 +97,7 @@ public final class DimensionGates {
     }
 
     private static void check(MinecraftServer server, Collection<ItemInfo> knowledge) {
-        if (pinned > 0) return;
+        if (pins > 0) return;
         DimensionGateData data = DimensionGateData.get(server);
         if (data.open.size() == GATES.size()) return;
         // By item, not ItemInfo: a damaged or enchanted Flint and Steel is still Flint and Steel.
@@ -152,8 +145,10 @@ public final class DimensionGates {
     }
 
     /**
-     * Awards the player each latched requirement as its gate advancement's criterion. A gate's criteria wait for any
-     * gate it depends on to open, so its advancement completes exactly when the gate opens. Idempotent.
+     * Awards the player each latched requirement as its gate advancement's criterion, so item progress shows as soon
+     * as items latch. While a gate it depends on is closed, the last missing criterion is held back (at most all but
+     * one are awarded, in requirement order), so its advancement completes exactly when the gate opens, never early
+     * from every item latched with the Nether closed. Idempotent.
      *
      * @return the gates whose advancement this completed for the player
      */
@@ -161,13 +156,22 @@ public final class DimensionGates {
         List<DimensionGate> completed = new ArrayList<>();
         PlayerAdvancements advancements = player.getAdvancements();
         for (DimensionGate gate : GATES) {
-            if (gate.after().isPresent() && !data.open.contains(gate.after().get().location())) continue;
+            boolean held = gate.after().isPresent() && !data.open.contains(gate.after().get().location());
             AdvancementHolder holder = PrestigeAdvancements.holder(player.getServer(), gate.advancement());
             if (holder == null) continue;
             AdvancementProgress progress = advancements.getOrStartProgress(holder);
             boolean wasDone = progress.isDone();
+            int done = 0;
             for (Item requirement : gate.requirements()) {
-                if (data.latched.contains(itemId(requirement))) advancements.award(holder, DimensionGate.criterion(requirement));
+                CriterionProgress criterion = progress.getCriterion(DimensionGate.criterion(requirement));
+                if (criterion != null && criterion.isDone()) done++;
+            }
+            for (Item requirement : gate.requirements()) {
+                if (!data.latched.contains(itemId(requirement))) continue;
+                CriterionProgress criterion = progress.getCriterion(DimensionGate.criterion(requirement));
+                if (criterion != null && criterion.isDone()) continue;
+                if (held && done >= gate.requirements().size() - 1) break;
+                if (advancements.award(holder, DimensionGate.criterion(requirement))) done++;
             }
             if (!wasDone && advancements.getOrStartProgress(holder).isDone()
                     && data.open.contains(gate.dimension().location())) completed.add(gate);
@@ -177,7 +181,7 @@ public final class DimensionGates {
 
     /**
      * The gate's announcement, bold gold: {@code kind} {@code opened} for everyone when it opens, {@code
-     * opened_while_away} for a player who gets it late. Until the dimension's Runs ship, the "later update" variant.
+     * opened_while_away} for a player who gets it late.
      */
     public static Component announcement(DimensionGate gate, String kind) {
         return Component.translatable(announcementKey(gate, kind)).withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD);
@@ -185,25 +189,41 @@ public final class DimensionGates {
 
     public static String announcementKey(DimensionGate gate, String kind) {
         ResourceLocation dim = gate.dimension().location();
-        return KEY_PREFIX + kind + "." + dim.getNamespace() + "." + dim.getPath() + (gate.runsAvailable() ? "" : ".later_update");
+        return KEY_PREFIX + kind + "." + dim.getNamespace() + "." + dim.getPath();
     }
 
     private static ResourceLocation itemId(Item item) {
         return BuiltInRegistries.ITEM.getKey(item);
     }
 
-    // ---- Tests ----
+    // ---- Test seams ----
 
-    /** While above 0, checks latch and open nothing ({@link #pin}). */
-    private static int pinned;
+    /** How many {@link Pin}s are unreleased: while any is, checks latch and open nothing. */
+    private static int pins;
 
     /**
-     * Pins the gate state (tests): until the matching {@code pin(false)}, Knowledge growing latches and opens nothing,
-     * so a test that learns Obsidian and Flint and Steel can't open the Nether's gate under a Prestige that expects it
-     * closed. Calls nest.
+     * Pins the gate state (tests) until the returned pin is closed: meanwhile Knowledge growing latches and opens
+     * nothing, so a test that discovers Obsidian and Flint and Steel can't open the Nether's gate under a Prestige that
+     * expects it closed. Use it in try-with-resources for one step, or keep it across ticks and close it when the test
+     * ends. Pins nest; closing one twice releases it once.
      */
-    public static void pin(boolean pin) {
-        pinned += pin ? 1 : -1;
+    public static Pin pinned() {
+        pins++;
+        return new Pin();
+    }
+
+    /** A hold on the gate state from {@link #pinned}; {@link #close} releases it (idempotent). */
+    public static final class Pin implements AutoCloseable {
+        private boolean released;
+
+        private Pin() {}
+
+        @Override
+        public void close() {
+            if (released) return;
+            released = true;
+            pins--;
+        }
     }
 
     /** The world's gate state as saved (tests: save it to put it back afterwards). */

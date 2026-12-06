@@ -1,6 +1,7 @@
 package io.github.vexedpanda.mcincremental.prestige.gametest;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -171,13 +172,26 @@ public class CandidateSearchGameTests {
      * @return what removes the clay
      */
     private static Runnable placeClayInFirstArea(MinecraftServer server, long seed) {
-        RunArea first = CandidateAreaGameTests.predictReRoll(server, seed).get(0);
+        return placeClay(server, seed, 0);
+    }
+
+    /**
+     * {@link #placeClayInFirstArea} in each of the areas, by their index in the order a Prestige with this seed tries
+     * them ({@link CandidateAreaGameTests#predictReRoll}: the 3 it offers first, then the bias's replacements).
+     */
+    private static Runnable placeClay(MinecraftServer server, long seed, int... indices) {
+        List<RunArea> areas = CandidateAreaGameTests.predictReRoll(server, seed, Arrays.stream(indices).max().orElse(0) + 1);
         ServerLevel level = server.overworld();
-        BlockPos clayAt = new BlockPos(first.centre().getMiddleBlockX(), level.getMinBuildHeight() + 10, first.centre().getMiddleBlockZ());
-        BlockState clayWas = level.getBlockState(clayAt);
-        level.setBlock(clayAt, Blocks.CLAY.defaultBlockState(), 2);
+        List<Runnable> undo = new ArrayList<>();
+        for (int i : indices) {
+            RunArea area = areas.get(i);
+            BlockPos clayAt = new BlockPos(area.centre().getMiddleBlockX(), level.getMinBuildHeight() + 10, area.centre().getMiddleBlockZ());
+            BlockState clayWas = level.getBlockState(clayAt);
+            level.setBlock(clayAt, Blocks.CLAY.defaultBlockState(), 2);
+            undo.add(() -> level.setBlock(clayAt, clayWas, 2));
+        }
         level.getRandom().setSeed(seed);
-        return () -> level.setBlock(clayAt, clayWas, 2);
+        return () -> undo.forEach(Runnable::run);
     }
 
     @GameTest(template = GameTests.EMPTY_TEMPLATE, batch = "search_budget", timeoutTicks = SEARCH_TIMEOUT_TICKS)
@@ -228,6 +242,109 @@ public class CandidateSearchGameTests {
                     restore[1].run();
                     restore[0].run();
                 })
+                .thenSucceed();
+    }
+
+    @GameTest(template = GameTests.EMPTY_TEMPLATE, batch = "search_fallback_background", timeoutTicks = SEARCH_TIMEOUT_TICKS)
+    public static void afterATimeoutAndACancelTheBackgroundReplacesAFallbackSlotWithOneThatMeetsTheRules(GameTestHelper helper) {
+        GameTests.rebuildEmcMap(helper);
+        MinecraftServer server = helper.getLevel().getServer();
+        Runnable[] restore = new Runnable[3];
+        long[] now = {0};
+        List<RunArea> tries = new ArrayList<>();
+        List<CandidateArea> shown = new ArrayList<>();
+        helper.startSequence()
+                .thenWaitUntil(within(helper, () -> GameTests.assertEmcMapBuilt(helper)))
+                .thenExecute(() -> {
+                    restore[0] = PrestigeGameTests.saveWorld(helper);
+                    // Only the test world's terrain known, clay (undiscovered) in the first area and in the bias's first
+                    // replacement: candidate 3 (a second one offering nothing new) breaks the something-new rule until
+                    // it is replaced by the 4th area tried.
+                    restore[1] = GameTests.replaceKnowledge(server, List.of(new ItemStack(Items.DIRT), new ItemStack(Items.GRASS_BLOCK)));
+                    tries.addAll(CandidateAreaGameTests.predictReRoll(server, 83, 4));
+                    restore[2] = placeClay(server, 83, 0, 3);
+                    CandidateSearch.useClock(() -> now[0]);
+                    CandidateSearch.useServerBehind(() -> false);
+                    startPrestige(helper);
+                })
+                // A second per tick: the foreground counts the gaps between ticks, so its budget runs out.
+                .thenWaitUntil(within(helper, () -> {
+                    now[0] += 1_000_000_000L;
+                    helper.assertFalse(CandidateSearch.isSearching(server), "The foreground search hasn't timed out yet");
+                }))
+                .thenExecute(() -> {
+                    shown.addAll(CandidateAreas.offered(server));
+                    helper.assertTrue(shown.stream().map(CandidateArea::area).toList().equals(tries.subList(0, 3)),
+                            "Precondition: the timeout came before any replacement, offering " + tries.subList(0, 3) + ", got " + shown);
+                    helper.assertFalse(shown.get(2).preview().offersSomethingNew(),
+                            "Precondition: candidate 3 is a fallback, a second one offering nothing new: " + shown.get(2));
+
+                    helper.assertTrue(CandidateAreaGameTests.cancel(helper) == 1, "Cancel should work after the timeout");
+                    helper.assertTrue(CandidateSearch.isSearchingInBackground(server),
+                            "After a cancel, the background search should go on replacing the fallback slot");
+                })
+                .thenWaitUntil(within(helper, () -> {
+                    now[0] += 1_000_000_000L;
+                    helper.assertFalse(CandidateSearch.isSearchingInBackground(server), "Still searching in the background");
+                }))
+                .thenExecute(() -> {
+                    List<Optional<CandidateArea>> parked = CandidateAreas.parkedByDimension(server).get(Level.OVERWORLD);
+                    List<RunArea> areas = parked.stream().map(slot -> slot.orElseThrow().area()).toList();
+                    helper.assertTrue(areas.equals(List.of(tries.get(0), tries.get(1), tries.get(3))),
+                            "The background should replace fallback candidate 3 by the 4th area tried, "
+                                    + List.of(tries.get(0), tries.get(1), tries.get(3)) + ", got " + areas);
+                    helper.assertTrue(parked.get(2).orElseThrow().preview().offersSomethingNew(),
+                            "The replacement should meet the something-new rule: " + parked.get(2));
+
+                    startPrestige(helper);
+
+                    helper.assertFalse(CandidateSearch.isSearching(server), "The next Prestige should need no search");
+                    helper.assertTrue(CandidateAreas.offered(server).stream().map(CandidateArea::area).toList().equals(areas),
+                            "The next Prestige should offer the updated parked candidates " + areas + ", got " + CandidateAreas.offered(server));
+                })
+                .thenExecute(() -> {
+                    restore[2].run();
+                    restore[1].run();
+                    restore[0].run();
+                })
+                .thenSucceed();
+    }
+
+    @GameTest(template = GameTests.EMPTY_TEMPLATE, batch = "search_background_work_time", timeoutTicks = SEARCH_TIMEOUT_TICKS)
+    public static void theBackgroundCountsOnlyItsWorkAgainstTheBudgetNotTheGapsBetweenTicks(GameTestHelper helper) {
+        MinecraftServer server = helper.getLevel().getServer();
+        Runnable restore = PrestigeGameTests.saveWorld(helper);
+        long[] now = {0};
+        int[] backgroundTicks = {0};
+        helper.startSequence()
+                .thenExecute(() -> {
+                    // A fake clock that stands still within a tick: the search's own work takes no time.
+                    CandidateSearch.useClock(() -> now[0]);
+                    CandidateSearch.useServerBehind(() -> false);
+                    startPrestige(helper);
+                })
+                .thenWaitUntil(within(helper, () -> helper.assertTrue(totalPreviewed(server) >= 1, "Nothing previewed yet")))
+                .thenExecute(() -> {
+                    helper.assertTrue(totalPreviewed(server) < 3 && CandidateSearch.isSearching(server), "Precondition: the search is mid-way");
+                    CandidateAreaGameTests.cancel(helper);
+                })
+                // A second passes between each two background ticks.
+                .thenWaitUntil(within(helper, () -> {
+                    now[0] += 1_000_000_000L;
+                    backgroundTicks[0]++;
+                    helper.assertFalse(CandidateSearch.isSearchingInBackground(server), "Still searching in the background");
+                }))
+                .thenExecute(() -> {
+                    helper.assertTrue(backgroundTicks[0] >= 2, "Precondition: the background search spanned ticks, got " + backgroundTicks[0]);
+
+                    startPrestige(helper);
+
+                    float used = CandidateSearch.progress(server).budgetUsed();
+                    helper.assertTrue(used == 0,
+                            "The background should count only its work time (none on a still clock), not the "
+                                    + backgroundTicks[0] + " s between its ticks; budget used: " + used);
+                })
+                .thenExecute(restore)
                 .thenSucceed();
     }
 

@@ -160,9 +160,9 @@ public final class CandidateAreas {
         if (!CandidateSearch.resumeParked(server)) offerFresh(server);
     }
 
-    /** The Run dimensions a Prestige offers Candidate areas in now, in order ({@link DimensionGates#offersRuns}). */
+    /** The Run dimensions a Prestige offers Candidate areas in now, in order (the open ones, {@link DimensionGates#isOpen}). */
     public static List<ResourceKey<Level>> offeredDimensions(MinecraftServer server) {
-        return DimensionGates.RUN_DIMENSIONS.stream().filter(d -> DimensionGates.offersRuns(server, d)).toList();
+        return DimensionGates.RUN_DIMENSIONS.stream().filter(d -> DimensionGates.isOpen(server, d)).toList();
     }
 
     /**
@@ -184,7 +184,7 @@ public final class CandidateAreas {
 
     /**
      * Starts a fresh candidate search ({@link CandidateSearch}) for {@link #COUNT} Candidate areas in each Run
-     * dimension a Prestige offers ({@link #offeredDimensions}: the Overworld, and the Nether once its gate is open),
+     * dimension a Prestige offers ({@link #offeredDimensions}: the Overworld, then the Nether and the End once their gates are open),
      * replacing any on offer (a re-roll) and any parked. The choice is pending from now: players are held, and the
      * candidates are shown as the search finds them.
      */
