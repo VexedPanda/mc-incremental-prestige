@@ -78,7 +78,8 @@ public final class Prestige {
             for (ServerPlayer player : players) {
                 // Nothing is offered any more: this closes the player's Candidate selection screen.
                 CandidateNetwork.send(player);
-                PrestigeSummary.sendSummary(player, before, after);
+                // Gained by the sweep; the balance is after the starting items bought back.
+                PrestigeSummary.sendSummary(player, after.subtract(before), WorldEmc.balance(server));
             }
         });
         return chosen;
