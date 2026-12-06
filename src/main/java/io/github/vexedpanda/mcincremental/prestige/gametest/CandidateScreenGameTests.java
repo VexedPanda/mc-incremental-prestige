@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Optional;
 
 import io.github.vexedpanda.mcincremental.prestige.McIncrementalPrestige;
+import io.github.vexedpanda.mcincremental.prestige.client.CardTooltipLayout;
 import io.github.vexedpanda.mcincremental.prestige.controller.CandidateArea;
 import io.github.vexedpanda.mcincremental.prestige.controller.CandidateAreas;
 import io.github.vexedpanda.mcincremental.prestige.controller.ClosedDimension;
@@ -36,10 +37,11 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import net.neoforged.neoforge.network.handling.ServerPayloadContext;
 
 /**
- * The Candidate selection screen's network side (#78). The screen itself holds no game logic and has no automated
- * test (see the pack README's "What to try"); these check what it relies on: the candidates payload survives the
- * wire with its dimension rows intact, a choice sent from the screen starts the Run like {@code /prestige choose}, and
- * a cancel sent from it withdraws the candidates like {@code /prestige cancel}.
+ * The Candidate selection screen's network side (#78). The screen itself holds no game logic and isn't rendered in
+ * tests (see the pack README's "What to try"); these check what it relies on: the candidates payload survives the
+ * wire with its dimension rows intact, a choice sent from the screen starts the Run like {@code /prestige choose}, a
+ * cancel sent from it withdraws the candidates like {@code /prestige cancel}, and a card's tooltip holds only what the
+ * card cuts off and stays inside the window ({@link CardTooltipLayout}, pure arithmetic with no client classes).
  */
 @GameTestHolder(McIncrementalPrestige.MODID)
 @PrefixGameTestTemplate(false)
@@ -226,6 +228,78 @@ public class CandidateScreenGameTests {
                 player.discard();
             }
         });
+        helper.succeed();
+    }
+
+    @GameTest(template = GameTests.EMPTY_TEMPLATE)
+    public static void aCardCutShortLeavesOnlyTheLinesItDoesntDrawForTheTooltip(GameTestHelper helper) {
+        helper.assertTrue(CardTooltipLayout.cut(5, 5).equals(new CardTooltipLayout.Cut(5, false)),
+                "A card whose lines fit should draw them all and have no tooltip, got " + CardTooltipLayout.cut(5, 5));
+        helper.assertTrue(CardTooltipLayout.cut(2, 9).equals(new CardTooltipLayout.Cut(2, false)),
+                "A short card should draw every line, got " + CardTooltipLayout.cut(2, 9));
+        CardTooltipLayout.Cut cut = CardTooltipLayout.cut(12, 5);
+        helper.assertTrue(cut.cut() && cut.shown() == 4 && cut.remainderStart() == 4,
+                "A card with room for 5 of 12 lines should draw 4 then \"...\", the tooltip lines 5-12, got " + cut);
+        CardTooltipLayout.Cut tiny = CardTooltipLayout.cut(3, 0);
+        helper.assertTrue(tiny.cut() && tiny.shown() == 0 && tiny.remainderStart() == 0,
+                "A card with no room should show only \"...\" and the tooltip everything, got " + tiny);
+        helper.succeed();
+    }
+
+    @GameTest(template = GameTests.EMPTY_TEMPLATE)
+    public static void aCardTooltipStaysInsideTheWindowWhateverItsSizeAndTheCursor(GameTestHelper helper) {
+        int lineHeight = 9;
+        // GUI-scaled window sizes, from a tiny window at a large GUI scale to 1080p at scale 1.
+        int[][] screens = {{200, 120}, {320, 240}, {427, 240}, {480, 270}, {640, 360}, {854, 480}, {1920, 1080}};
+        for (int[] screen : screens) {
+            int w = screen[0], h = screen[1];
+            int[][] anchors = {{0, 0}, {w / 2, h / 2}, {w - 1, 0}, {0, h - 1}, {w - 1, h - 1}};
+            for (int lines : new int[] {1, 3, 20, 40, 80, 500}) {
+                for (int lineWidth : new int[] {40, 172}) {
+                    for (int[] anchor : anchors) {
+                        CardTooltipLayout.Layout layout = CardTooltipLayout.layout(lines, lineWidth, lineHeight, w, h, anchor[0], anchor[1]);
+                        String what = lines + " lines " + lineWidth + " wide in " + w + "x" + h + " at " + anchor[0] + "," + anchor[1] + ": " + layout;
+                        helper.assertTrue(layout.x() - CardTooltipLayout.FRAME >= 0 && layout.x() + layout.width() + CardTooltipLayout.FRAME <= w
+                                && layout.y() - CardTooltipLayout.FRAME >= 0 && layout.y() + layout.height() + CardTooltipLayout.FRAME <= h,
+                                "The tooltip and its frame should be inside the window, " + what);
+                        int slots = layout.shown() + (layout.ellipsis() ? 1 : 0);
+                        helper.assertTrue(slots <= layout.columns() * layout.rows(), "Every line should have a slot, " + what);
+                        helper.assertTrue(layout.ellipsis() ? layout.shown() < lines : layout.shown() == lines,
+                                "Every line should show unless cut with \"...\", " + what);
+                        int last = slots - 1;
+                        helper.assertTrue(layout.lineX(last) + layout.columnWidth() <= layout.x() + layout.width()
+                                && layout.lineY(last, lineHeight) + lineHeight <= layout.y() + layout.height(),
+                                "The last line should be inside the tooltip, " + what);
+                    }
+                }
+            }
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = GameTests.EMPTY_TEMPLATE)
+    public static void aCardTooltipTooTallForTheWindowFlowsIntoColumnsBeforeItIsCut(GameTestHelper helper) {
+        // 320x240: 25 rows of 9 pixels fit, and two 100-pixel columns side by side.
+        CardTooltipLayout.Layout two = CardTooltipLayout.layout(40, 100, 9, 320, 240, 160, 120);
+        helper.assertTrue(two.columns() == 2 && two.rows() == 20 && two.shown() == 40 && !two.ellipsis(),
+                "40 lines should flow into 2 balanced columns of 20, got " + two);
+        CardTooltipLayout.Layout full = CardTooltipLayout.layout(60, 100, 9, 320, 240, 160, 120);
+        helper.assertTrue(full.columns() == 2 && full.rows() == 25 && full.shown() == 49 && full.ellipsis(),
+                "60 lines, more than 2 columns of 25 hold, should show 49 then \"...\", got " + full);
+        CardTooltipLayout.Layout one = CardTooltipLayout.layout(10, 100, 9, 320, 240, 160, 120);
+        helper.assertTrue(one.columns() == 1 && one.rows() == 10 && !one.ellipsis(), "10 lines should be one column, got " + one);
+        helper.succeed();
+    }
+
+    @GameTest(template = GameTests.EMPTY_TEMPLATE)
+    public static void aCardTooltipSitsByTheCursorAndFlipsLeftAtTheRightEdge(GameTestHelper helper) {
+        CardTooltipLayout.Layout right = CardTooltipLayout.layout(3, 100, 9, 640, 360, 100, 100);
+        helper.assertTrue(right.x() == 112 && right.y() == 88, "Like vanilla, the tooltip should start 12 pixels right of and above the cursor, got " + right);
+        CardTooltipLayout.Layout left = CardTooltipLayout.layout(3, 100, 9, 640, 360, 600, 100);
+        helper.assertTrue(left.x() == 488, "With no room on the right, the tooltip should end 12 pixels left of the cursor, got " + left);
+        CardTooltipLayout.Layout bottom = CardTooltipLayout.layout(3, 100, 9, 640, 360, 100, 355);
+        helper.assertTrue(bottom.y() + bottom.height() + CardTooltipLayout.FRAME <= 360 - CardTooltipLayout.EDGE,
+                "Near the bottom, the tooltip should be pushed up into the window, got " + bottom);
         helper.succeed();
     }
 
