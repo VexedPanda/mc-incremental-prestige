@@ -4,6 +4,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
+import javax.annotation.Nullable;
+
 import io.github.vexedpanda.mcincremental.prestige.McIncrementalPrestige;
 import io.github.vexedpanda.mcincremental.prestige.controller.CandidateArea;
 import io.github.vexedpanda.mcincremental.prestige.controller.CandidateAreas;
@@ -21,6 +23,7 @@ import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.narration.NarratedElementType;
+import net.minecraft.client.gui.screens.inventory.tooltip.TooltipRenderUtil;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.gui.screens.PauseScreen;
@@ -65,6 +68,12 @@ public class CandidateScreen extends Screen {
     private final List<RowLabel> rowLabels = new ArrayList<>();
 
     private record RowLabel(Component name, int y, int colour) {}
+
+    /** What the hovered (or keyboard-focused) card cut off, and where to anchor it, drawn last by {@link #render}. */
+    private record CardTooltip(List<FormattedCharSequence> lines, int anchorX, int anchorY) {}
+
+    @Nullable
+    private CardTooltip cardTooltip;
 
     public CandidateScreen(CandidatesPayload payload) {
         super(Component.translatable(KEY + "title"));
@@ -132,6 +141,27 @@ public class CandidateScreen extends Screen {
         }
         for (RowLabel label : rowLabels) graphics.drawCenteredString(font, label.name(), width / 2, label.y(), label.colour());
         for (Placeholder placeholder : placeholders) render(graphics, placeholder);
+        // Last, so it is above the cards, labels and placeholders.
+        if (cardTooltip != null) render(graphics, cardTooltip);
+        cardTooltip = null;
+    }
+
+    /** The cut-off rest of a card's preview, in columns if need be, kept inside the window ({@link CardTooltipLayout}). */
+    private void render(GuiGraphics graphics, CardTooltip tooltip) {
+        int widest = 0;
+        for (FormattedCharSequence line : tooltip.lines()) widest = Math.max(widest, font.width(line));
+        CardTooltipLayout.Layout layout = CardTooltipLayout.layout(tooltip.lines().size(), widest, font.lineHeight, width, height,
+                tooltip.anchorX(), tooltip.anchorY());
+        graphics.pose().pushPose();
+        graphics.drawManaged(() -> TooltipRenderUtil.renderTooltipBackground(graphics, layout.x(), layout.y(), layout.width(), layout.height(), 400));
+        graphics.pose().translate(0, 0, 400);
+        for (int i = 0; i < layout.shown(); i++) {
+            graphics.drawString(font, tooltip.lines().get(i), layout.lineX(i), layout.lineY(i, font.lineHeight), 0xFFFFFF);
+        }
+        if (layout.ellipsis()) {
+            graphics.drawString(font, CommonComponents.ELLIPSIS, layout.lineX(layout.shown()), layout.lineY(layout.shown(), font.lineHeight), 0xA0A0A0);
+        }
+        graphics.pose().popPose();
     }
 
     /** A row's label: its dimension, and while the search runs, what it is doing there ("checking area 5..."). */
@@ -239,13 +269,6 @@ public class CandidateScreen extends Screen {
             super(x, y, width, height, Component.translatable(KEY + "choose", number));
             this.number = number;
             this.lines = lines(number, candidate);
-            // The whole preview, for a card too small to show it all.
-            MutableComponent all = Component.empty();
-            for (int i = 0; i < lines.size(); i++) {
-                if (i > 0) all.append("\n");
-                all.append(lines.get(i));
-            }
-            setTooltip(Tooltip.create(all));
         }
 
         @Override
@@ -254,13 +277,17 @@ public class CandidateScreen extends Screen {
             graphics.renderOutline(getX(), getY(), width, height, isHoveredOrFocused() ? 0xFFFFFFFF : 0xFF606070);
             List<FormattedCharSequence> wrapped = new ArrayList<>();
             for (Component line : lines) wrapped.addAll(font.split(line, width - 2 * PADDING));
-            int fits = Math.max(1, (height - 2 * PADDING) / font.lineHeight);
-            boolean cut = wrapped.size() > fits;
-            int shown = cut ? fits - 1 : wrapped.size();
+            CardTooltipLayout.Cut cut = CardTooltipLayout.cut(wrapped.size(), (height - 2 * PADDING) / font.lineHeight);
             int y = getY() + PADDING;
-            for (int i = 0; i < shown; i++, y += font.lineHeight) graphics.drawString(font, wrapped.get(i), getX() + PADDING, y, 0xFFFFFF);
-            // The tooltip has the rest.
-            if (cut) graphics.drawString(font, CommonComponents.ELLIPSIS, getX() + PADDING, y, 0xA0A0A0);
+            for (int i = 0; i < cut.shown(); i++, y += font.lineHeight) graphics.drawString(font, wrapped.get(i), getX() + PADDING, y, 0xFFFFFF);
+            if (!cut.cut()) return;
+            graphics.drawString(font, CommonComponents.ELLIPSIS, getX() + PADDING, y, 0xA0A0A0);
+            // Only what the card cut off goes in the tooltip, at the cursor, or under the card when chosen with the keyboard.
+            List<FormattedCharSequence> rest = wrapped.subList(cut.remainderStart(), wrapped.size());
+            if (isHovered()) cardTooltip = new CardTooltip(rest, mouseX, mouseY);
+            else if (isFocused() && minecraft.getLastInputType().isKeyboard()) {
+                cardTooltip = new CardTooltip(rest, getX(), getBottom() + CardTooltipLayout.MOUSE_OFFSET);
+            }
         }
 
         @Override
@@ -271,10 +298,11 @@ public class CandidateScreen extends Screen {
         @Override
         protected void updateWidgetNarration(NarrationElementOutput output) {
             defaultButtonNarrationText(output);
-            output.add(NarratedElementType.HINT, getTooltipText());
+            output.add(NarratedElementType.HINT, narrationText());
         }
 
-        private Component getTooltipText() {
+        /** The whole preview, cut or not. */
+        private Component narrationText() {
             MutableComponent all = Component.empty();
             for (Component line : lines) all.append(line).append(". ");
             return all;
