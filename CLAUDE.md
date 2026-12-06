@@ -10,7 +10,10 @@ Design, vocabulary and decisions live in the pack repo: read its `GLOSSARY.md`, 
 
 ## Releases
 
-Run the manual `Release` workflow (inputs: `version`, e.g. `v0.2.0`, and `ref`); it tags the ref, builds the jar and attaches it to a GitHub release, which the pack consumes. Cloud sessions can't push tags or create releases directly.
+Always release right away: as soon as a PR that changes the mod (anything that ships in the jar) is merged, release it and update the pack, without asking. Don't batch changes into a later release.
+
+1. Dispatch the `Release` workflow on `main` with the next minor version (inputs: `version`, e.g. `v0.2.0`, and `ref`: `main`): `gh api -X POST repos/VexedPanda/mc-incremental-prestige/actions/workflows/release.yml/dispatches -f ref=main -f 'inputs[version]=v0.N.0' -f 'inputs[ref]=main'`. It tags the ref, builds the jar and attaches it to a GitHub release. Cloud sessions can't push tags or create releases directly, but can dispatch the workflow.
+2. Once the release has its jar, update the pack (see the pack repo's `CLAUDE.md`, "Pack layout"): `packwiz url add "Mc-incremental Prestige" <jar URL> --meta-name mcincremental-prestige`, `packwiz refresh`, run `scripts/smoke-test.sh`, then open and merge the pack PR.
 
 ## Pull requests
 
