@@ -80,9 +80,12 @@ public final class StartingItems {
     /** Sent when the balance couldn't pay for a replacement, so it took all of it: the item, what was paid, its cost. */
     public static final String BOUGHT_SHORT_KEY = McIncrementalPrestige.MODID + ".starting_items.bought_short";
 
-    /** Whether the player holds the item, or one of its substitutes, anywhere in their inventory, armour or offhand. */
+    /**
+     * Whether the player holds the item, or one of its substitutes, anywhere in their inventory, armour or offhand. Only
+     * the item counts, not its data components: a used Crafting Transmutation Tablet keeps its furnace in custom data.
+     */
     private static boolean holds(ServerPlayer player, Item item) {
-        if (player.getInventory().contains(new ItemStack(item))) return true;
+        if (player.getInventory().contains(stack -> stack.is(item))) return true;
         ResourceLocation id = BuiltInRegistries.ITEM.getKey(item);
         for (String pair : Config.STARTING_ITEM_SUBSTITUTES.get()) {
             String[] parts = pair.split("=", -1);
@@ -90,7 +93,7 @@ public final class StartingItems {
             Optional<Item> substitute = Optional.ofNullable(ResourceLocation.tryParse(parts[1]))
                     .flatMap(BuiltInRegistries.ITEM::getOptional);
             // A substitute from a mod that isn't installed is simply never held.
-            if (substitute.isPresent() && player.getInventory().contains(new ItemStack(substitute.get()))) return true;
+            if (substitute.isPresent() && player.getInventory().contains(stack -> stack.is(substitute.get()))) return true;
         }
         return false;
     }
