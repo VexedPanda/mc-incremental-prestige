@@ -22,6 +22,8 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.component.CustomData;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.world.item.Items;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -153,6 +155,44 @@ public class StartingItemsGameTests {
             Config.STARTING_ITEM_SUBSTITUTES.set(saved);
         }
         helper.succeed();
+    }
+
+    @GameTest(template = GameTests.EMPTY_TEMPLATE, batch = "starting_items_substitute_data")
+    public static void aPlayerHoldingASubstituteWithDataIsNotGivenTheStartingItem(GameTestHelper helper) {
+        List<? extends String> saved = Config.STARTING_ITEM_SUBSTITUTES.get();
+        try {
+            // A used Crafting Transmutation Tablet keeps its furnace in custom data: a stick with custom data stands in.
+            Config.STARTING_ITEM_SUBSTITUTES.set(List.of(TABLET_ID + "=minecraft:stick"));
+            ServerPlayer player = GameTests.joinedPlayer(helper, "usedcrafter");
+            player.getInventory().clearContent();
+            player.getInventory().add(withCustomData(Items.STICK));
+            player = rejoin(helper, player);
+            helper.assertTrue(count(player, tablet()) == 0,
+                    "A player holding a substitute with data should not get a tablet, got " + count(player, tablet()));
+            player.discard();
+        } finally {
+            Config.STARTING_ITEM_SUBSTITUTES.set(saved);
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = GameTests.EMPTY_TEMPLATE)
+    public static void aPlayerHoldingATabletWithDataIsNotGivenASecond(GameTestHelper helper) {
+        ServerPlayer player = GameTests.joinedPlayer(helper, "datatablet");
+        player.getInventory().clearContent();
+        player.getInventory().add(withCustomData(tablet()));
+        player = rejoin(helper, player);
+        helper.assertTrue(count(player, tablet()) == 1, "Should still hold one tablet, got " + count(player, tablet()));
+        player.discard();
+        helper.succeed();
+    }
+
+    private static ItemStack withCustomData(Item item) {
+        ItemStack stack = new ItemStack(item);
+        CompoundTag tag = new CompoundTag();
+        tag.putInt("used", 1);
+        stack.set(DataComponents.CUSTOM_DATA, CustomData.of(tag));
+        return stack;
     }
 
     @GameTest(template = GameTests.EMPTY_TEMPLATE)
