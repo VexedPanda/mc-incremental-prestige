@@ -27,7 +27,8 @@ sourceSets.main.resources {
 }
 
 repositories {
-    // ProjectE has no reachable Maven repo for 1.21.1, so fetch the release jar from CurseForge's CDN.
+    // ProjectE has no reachable Maven repo for 1.21.1, so fetch the release jar (and Crafting Transmutation Tablet's) from
+    // CurseForge's CDN.
     // Coordinates map to https://mediafilez.forgecdn.net/files/<group>/<module>/<revision>.jar
     exclusiveContent {
         forRepository {
@@ -38,7 +39,10 @@ repositories {
                 metadataSources { artifact() }
             }
         }
-        filter { includeGroup '6611' }
+        filter {
+            includeGroup '6611'
+            includeGroup '9098'
+        }
     }
 }
 
@@ -178,6 +182,13 @@ dependencies {
     localRuntime     gregtech
     testCompileOnly  gregtech
     testCompileOnly  '6611:984:ProjectE-1.21.1-PE1.1.0@jar'
+
+    // Crafting Transmutation Tablet 1.1.2 (CurseForge project 1644381, file 9098636), the version the Pack ships. Optional:
+    // the main code doesn't reference it (CraftingTabletClearMixin only hooks a method it adds to ProjectE's
+    // TransmutationContainer), so it is loaded in dev runs and GameTests, and the GameTests in src/test/java compile
+    // against it to drive its clear (X) button.
+    localRuntime     '9098:636:crafting-transmutation-tablet-1.21.1-1.1.2@jar'
+    testCompileOnly  '9098:636:crafting-transmutation-tablet-1.21.1-1.1.2@jar'
 
     // Example optional mod dependency with JEI
     // The JEI API is declared for compile time use, while the full JEI artifact is used at runtime
