@@ -24,10 +24,11 @@ import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 /**
  * Starting items ({@link Config#STARTING_ITEMS}): at the start of every Run, and on every join (first join, rejoin,
  * respawn, dimension change), every player is given any they don't hold. Players keep their inventory through a
- * Prestige, so it is always a top-up: no one piles up duplicates. Each player's first top-up is free; after that, a
- * replacement is bought from the world's EMC balance at its EMC value, and the player is told what it cost. One left
- * in the Run area or an ender chest is credited by the Prestige sweep and bought back by the top-up that follows, so
- * the round trip costs nothing; one burnt or put in an EMC intake was already credited. If the balance can't pay, the
+ * Prestige, so it is always a top-up. Only the inventory, armour and offhand count, not the ender chest (kept through
+ * a Prestige too) or the inside of a container item: one stashed there is topped up again. Each player's first top-up
+ * is free; after that, a replacement is bought from the world's EMC balance at its EMC value, and the player is told
+ * what it cost. One left in the Run area is credited by the Prestige sweep and bought back by the top-up that follows,
+ * so the round trip costs nothing; one burnt or put in an EMC intake was already credited. If the balance can't pay, the
  * item is still given, for all the balance there is (it drops to 0), and the player is told so. A player holding one of an
  * item's substitutes ({@link Config#STARTING_ITEM_SUBSTITUTES}, by default ProjectE Transmutation Table Overhaul's
  * Portable Transmutation Crafting Table for the Transmutation Tablet) counts as holding it. Server thread only.

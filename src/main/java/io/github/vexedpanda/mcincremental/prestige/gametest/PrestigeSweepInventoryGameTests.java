@@ -35,7 +35,7 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
- * The Prestige sweep of inventories, tanks and fluid sources (VexedPanda/Mc-incremental#30), and the ender chest wipe.
+ * The Prestige sweep of inventories, tanks and fluid sources (VexedPanda/Mc-incremental#30); ender chests are kept.
  * Same pattern as {@link PrestigeSweepGameTests}: Prestige to start a Run, change the Run area, Prestige again, check.
  * Expected values are ProjectE's defaults (diamond 8192, iron ingot 256, coal 128) and the GameTest fluid values
  * ({@code src/test/resources/.../fluid_emc/gametest.json}: lava 1500 per 1000 mB, water 0). The sweep takes only
@@ -177,7 +177,7 @@ public class PrestigeSweepInventoryGameTests {
     }
 
     @GameTest(template = GameTests.EMPTY_TEMPLATE, batch = "sweep_ender_chest", timeoutTicks = 400)
-    public static void enderChestIsCreditedAndEmptiedOfKnownItems(GameTestHelper helper) {
+    public static void enderChestIsKeptUncredited(GameTestHelper helper) {
         GameTests.rebuildEmcMap(helper);
         MinecraftServer server = helper.getLevel().getServer();
         helper.startSequence()
@@ -193,7 +193,7 @@ public class PrestigeSweepInventoryGameTests {
                         player.getEnderChestInventory().setItem(0, new ItemStack(Items.DIAMOND, 3));
                         player.getEnderChestInventory().setItem(13, emerald.copyWithCount(4));
                         player.getEnderChestInventory().setItem(26, new ItemStack(Items.IRON_INGOT, 10));
-                        // The player holds only the starting tablet, which is kept (not credited), so the ender chest is the whole credit.
+                        // Known diamonds and iron would be taken if the ender chest were swept: it is kept like the inventory.
                         BigInteger before = WorldEmc.balance(server);
 
                         PrestigeGameTests.runPrestigeAndChoose(helper);
@@ -201,11 +201,13 @@ public class PrestigeSweepInventoryGameTests {
                         ItemStack left = player.getEnderChestInventory().getItem(13);
                         helper.assertTrue(left.is(Items.EMERALD) && left.getCount() == 4,
                                 "The unknown emeralds should stay in the ender chest, found " + left);
-                        helper.assertTrue(player.getEnderChestInventory().getItem(0).isEmpty()
-                                && player.getEnderChestInventory().getItem(26).isEmpty(),
-                                "The known items should be taken from the ender chest");
+                        ItemStack diamonds = player.getEnderChestInventory().getItem(0);
+                        ItemStack iron = player.getEnderChestInventory().getItem(26);
+                        helper.assertTrue(diamonds.is(Items.DIAMOND) && diamonds.getCount() == 3
+                                && iron.is(Items.IRON_INGOT) && iron.getCount() == 10,
+                                "The known items should stay in the ender chest, found " + diamonds + " and " + iron);
                         helper.assertFalse(WorldEmc.knows(server, emerald), "The emeralds should not be discovered");
-                        assertCredited(helper, before, 3 * 8192L + 10 * 256L);
+                        assertCredited(helper, before, 0);
                     } finally {
                         player.discard();
                     }

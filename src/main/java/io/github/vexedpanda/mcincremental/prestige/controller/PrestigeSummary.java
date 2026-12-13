@@ -11,7 +11,7 @@ import net.minecraft.server.level.ServerPlayer;
 /**
  * What players are told about a Prestige: at the offer (or a re-roll), the Candidate areas, in chat and on the
  * Candidate selection screen; at the choice ({@link Prestige#choose}), the EMC gained (the world's balance after minus
- * before, which is what the Prestige sweep and the ender chests added) and the new balance. Server thread only.
+ * before, which is what the Prestige sweep added) and the new balance. Server thread only.
  */
 public final class PrestigeSummary {
     /** Chat message at the choice: the EMC gained, then the new balance. */

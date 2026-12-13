@@ -11,7 +11,7 @@
   "block.mcincremental_prestige.emc_intake.no_value": "%s has no EMC value, so the intake refuses it",
   "block.mcincremental_prestige.emc_intake.usage": "EMC intake: pipe in, or right-click with, any item or fluid that has EMC to add it to the world's EMC",
   "item.mcincremental_prestige.prestige": "Prestige",
-  "item.mcincremental_prestige.prestige.confirm": "Prestige? You choose where the next Run goes (or cancel); the choice converts the Run area and every player's ender chest into EMC (inventories are kept). Use it once, then sneak and use it within %s seconds to confirm.",
+  "item.mcincremental_prestige.prestige.confirm": "Prestige? You choose where the next Run goes (or cancel); the choice converts the Run area into EMC (inventories and ender chests are kept). Use it once, then sneak and use it within %s seconds to confirm.",
   "mcincremental_prestige.prestige.summary": "Prestige complete: gained %s EMC from the old Run. EMC balance: %s",
   "commands.mcincremental_prestige.prestige.success": "Prestige started: searching for Candidate areas (up to %s s); they are listed once found. Nothing is swept until one is chosen",
   "commands.mcincremental_prestige.prestige.chosen": "Candidate area %s chosen: the old Run area was swept and a new Run has started",

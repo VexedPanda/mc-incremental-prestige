@@ -36,8 +36,8 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 /**
  * The Prestige sweep of containers and container items (shulker boxes, bundles, nested ones): every content is
  * credited at its own value, and nothing is destroyed uncredited. What can't be credited (unknown, or worthless, such
- * as bedrock) is a leftover: it stays where it was, in its container item, and whatever holds it (a block, an entity,
- * the ender chest) is kept with it. Expected values are computed from plain, empty stacks ({@code getValue(new
+ * as bedrock) is a leftover: it stays where it was, in its container item, and whatever holds it (a block, an entity)
+ * is kept with it. Container items a player holds (inventory, offhand, ender chest) are never touched. Expected values are computed from plain, empty stacks ({@code getValue(new
  * ItemStack(item)) × count}), never from a filled stack, so ProjectE's Container- and Bundle-Processors aren't used to
  * check themselves. Same pattern as {@link PrestigeSweepGameTests}; each test learns what it expects swept.
  */
@@ -170,7 +170,7 @@ public class PrestigeSweepContainerGameTests {
                 .thenExecute(() -> PrestigeGameTests.withWorldRestored(helper, () -> {
                     learn(helper, Items.SHULKER_BOX, Items.DIAMOND, Items.IRON_INGOT);
                     startRun(helper);
-                    // Players keep their inventory at Prestige, uncredited: only the ender chest is converted.
+                    // Players keep their inventory and ender chest at Prestige, uncredited.
                     ServerPlayer player = GameTests.joinedPlayer(helper, "shulker");
                     try {
                         ItemStack shulker = shulker(new ItemStack(Items.DIAMOND, 4), new ItemStack(Items.IRON_INGOT, 32));
@@ -396,34 +396,63 @@ public class PrestigeSweepContainerGameTests {
                 .thenSucceed();
     }
 
-    @GameTest(template = GameTests.EMPTY_TEMPLATE, batch = "sweep_container_ender_chest_leftover", timeoutTicks = 400)
-    public static void enderChestKeepsAShulkerBoxHoldingOnlyItsWorthlessItem(GameTestHelper helper) {
+    @GameTest(template = GameTests.EMPTY_TEMPLATE, batch = "sweep_container_shulkers_held", timeoutTicks = 400)
+    public static void filledShulkerBoxesInTheInventoryOffhandAndEnderChestAreKeptUncredited(GameTestHelper helper) {
         GameTests.rebuildEmcMap(helper);
         MinecraftServer server = helper.getLevel().getServer();
         helper.startSequence()
                 .thenWaitUntil(() -> GameTests.assertEmcMapBuilt(helper))
                 .thenExecute(() -> PrestigeGameTests.withWorldRestored(helper, () -> {
-                    assertWorthless(helper, Items.BEDROCK);
                     startRun(helper);
-                    learn(helper, Items.SHULKER_BOX, Items.DIAMOND, Items.IRON_INGOT);
-                    ServerPlayer player = GameTests.joinedPlayer(helper, "endershulker");
+                    ServerPlayer player = GameTests.joinedPlayer(helper, "shulkers");
                     try {
-                        player.getEnderChestInventory().setItem(0, shulker(new ItemStack(Items.DIAMOND, 3), new ItemStack(Items.BEDROCK)));
-                        player.getEnderChestInventory().setItem(1, shulker(new ItemStack(Items.IRON_INGOT, 4)));
+                        HeldShulkers held = HeldShulkers.give(helper, player);
                         BigInteger before = WorldEmc.balance(server);
 
                         PrestigeGameTests.runPrestigeAndChoose(helper);
 
-                        // The emptied shulker box is converted whole; the one still holding bedrock stays.
-                        assertCredited(helper, before, 3 * emc(Items.DIAMOND) + emc(Items.SHULKER_BOX) + 4 * emc(Items.IRON_INGOT));
-                        assertHoldsOnly(helper, player.getEnderChestInventory().getItem(0), new ItemStack(Items.BEDROCK));
-                        helper.assertTrue(player.getEnderChestInventory().getItem(1).isEmpty(),
-                                "The emptied shulker box should be converted, found " + player.getEnderChestInventory().getItem(1));
+                        held.assertKept(helper, player);
+                        assertCredited(helper, before, 0);
                     } finally {
                         player.discard();
                     }
                 }))
                 .thenSucceed();
+    }
+
+    /**
+     * A filled shulker box (known diamonds and an unknown emerald, which the sweep would take or leave) in each place a
+     * player holds things through a Prestige: a main inventory slot, the offhand and the ender chest. Each must come back
+     * identical, contents and all, with nothing credited and the emerald still undiscovered.
+     */
+    record HeldShulkers(int slot, ItemStack inventory, ItemStack offhand, ItemStack enderChest) {
+        static HeldShulkers give(GameTestHelper helper, ServerPlayer player) {
+            MinecraftServer server = helper.getLevel().getServer();
+            // Known, so the sweep would take them if it reached them; nobody ever held an emerald.
+            learn(helper, Items.SHULKER_BOX, Items.DIAMOND);
+            WorldEmc.forget(server, new ItemStack(Items.EMERALD));
+            ItemStack shulker = shulker(new ItemStack(Items.DIAMOND, 3), new ItemStack(Items.EMERALD, 2));
+            int slot = player.getInventory().getFreeSlot();
+            helper.assertTrue(slot >= 0, "The player needs a free inventory slot");
+            HeldShulkers held = new HeldShulkers(slot, shulker.copy(), shulker.copy(), shulker.copy());
+            player.getInventory().setItem(slot, held.inventory.copy());
+            player.getInventory().offhand.set(0, held.offhand.copy());
+            player.getEnderChestInventory().setItem(4, held.enderChest.copy());
+            return held;
+        }
+
+        void assertKept(GameTestHelper helper, ServerPlayer player) {
+            assertSame(helper, "inventory", inventory, player.getInventory().getItem(slot));
+            assertSame(helper, "offhand", offhand, player.getInventory().offhand.get(0));
+            assertSame(helper, "ender chest", enderChest, player.getEnderChestInventory().getItem(4));
+            helper.assertFalse(WorldEmc.knows(helper.getLevel().getServer(), new ItemStack(Items.EMERALD)),
+                    "The emeralds inside the shulker boxes should not be discovered");
+        }
+
+        private static void assertSame(GameTestHelper helper, String where, ItemStack expected, ItemStack found) {
+            helper.assertTrue(ItemStack.matches(found, expected), "The filled shulker box in the " + where
+                    + " should be kept with its contents, found " + found + " " + found.get(DataComponents.CONTAINER));
+        }
     }
 
     /** A shulker box item holding {@code contents}, from its first slot. */

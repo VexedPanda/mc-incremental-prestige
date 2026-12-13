@@ -51,7 +51,7 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
  * A Prestige is two steps: {@code /prestige} offers 3 Candidate areas; {@code /prestige choose <n>} sweeps the old Run
- * area, converts ender chests and starts the Run in candidate n's area. {@code /prestige cancel} withdraws the
+ * area and starts the Run in candidate n's area (ender chests are kept, as inventories are). {@code /prestige cancel} withdraws the
  * candidates instead, and the next Prestige in the same Run offers them again. Each test Prestiges, so each has its own
  * batch.
  */
@@ -79,7 +79,7 @@ public class CandidateAreaGameTests {
                 helper.assertTrue(player.blockPosition().equals(before),
                         "The player should stay where they were, " + before + ", got " + player.blockPosition());
                 helper.assertTrue(player.getEnderChestInventory().countItem(Items.DIAMOND) == 5,
-                        "The ender chest should be converted at the choice, not at the Prestige");
+                        "The Prestige should not convert the ender chest");
                 helper.assertTrue(WorldEmc.balance(server).equals(balance), "Nothing should be credited before the choice");
                 for (int n = 1; n <= 3; n++) {
                     helper.assertTrue(candidateLine(messages, n) != null,
@@ -87,7 +87,9 @@ public class CandidateAreaGameTests {
                 }
 
                 choose(helper, 1);
-                helper.assertTrue(player.getEnderChestInventory().isEmpty(), "The choice should convert the ender chest");
+                helper.assertTrue(RunAreas.visited(server).size() == visited.size() + 1, "The choice should start a Run");
+                helper.assertTrue(player.getEnderChestInventory().countItem(Items.DIAMOND) == 5,
+                        "The choice should keep the ender chest too");
             } finally {
                 player.discard();
             }
@@ -311,7 +313,7 @@ public class CandidateAreaGameTests {
                         List<RunArea> visited = RunAreas.visited(server);
                         WorldEmc.learn(server, new ItemStack(Items.DIAMOND));
                         PrestigeGameTests.runPrestigeCommand(helper);
-                        // Converted at the choice, not by the Prestige or its re-roll.
+                        // Kept through the Prestige, its re-roll and the choice.
                         player.getEnderChestInventory().setItem(0, new ItemStack(Items.DIAMOND, 2));
                         BigInteger balance = WorldEmc.balance(server);
 
@@ -328,7 +330,8 @@ public class CandidateAreaGameTests {
                         choose(helper, 3);
                         helper.assertTrue(RunAreas.current(server).equals(Optional.of(third)),
                                 "The re-rolled candidate 3 should be chosen");
-                        helper.assertTrue(player.getEnderChestInventory().isEmpty(), "The choice should convert the ender chest");
+                        helper.assertTrue(player.getEnderChestInventory().countItem(Items.DIAMOND) == 2,
+                                "The choice should keep the ender chest");
                     } finally {
                         player.discard();
                     }
@@ -542,9 +545,9 @@ public class CandidateAreaGameTests {
                     // That choice sweeps what the cancelled Prestige left.
                     ServerLevel level = server.overworld();
                     helper.assertTrue(level.getBlockState(placed[0]).isAir(), "The later Prestige should sweep the diamond block");
-                    helper.assertTrue(player[0].getEnderChestInventory().isEmpty(), "The later Prestige should convert the ender chest");
-                    long gold = 3 * IEMCProxy.INSTANCE.getValue(Items.GOLD_INGOT);
-                    PrestigeSweepGameTests.assertCredited(helper, balance[0], PrestigeSweepGameTests.diamondBlockEmc(helper) + gold);
+                    helper.assertTrue(player[0].getEnderChestInventory().countItem(Items.GOLD_INGOT) == 3,
+                            "The later Prestige should keep the ender chest");
+                    PrestigeSweepGameTests.assertCredited(helper, balance[0], PrestigeSweepGameTests.diamondBlockEmc(helper));
                     helper.assertFalse(RunAreas.current(server).equals(Optional.of(area[0])), "The later Prestige should start a new Run");
                     // Nothing parked survives a choice: the next Prestige offers fresh candidates.
                     PrestigeGameTests.runPrestigeCommand(helper);
