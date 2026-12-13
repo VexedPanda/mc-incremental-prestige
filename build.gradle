@@ -44,6 +44,19 @@ repositories {
             includeGroup '9098'
         }
     }
+    // EMI isn't on a Maven repo this project can reach, so fetch the release jar from Modrinth's CDN (it carries the API).
+    // Coordinates map to https://cdn.modrinth.com/data/<group>/versions/<module>/<revision>.jar
+    exclusiveContent {
+        forRepository {
+            ivy {
+                name = 'Modrinth CDN'
+                url = 'https://cdn.modrinth.com/data/'
+                patternLayout { artifact '[organisation]/versions/[module]/[revision].[ext]' }
+                metadataSources { artifact() }
+            }
+        }
+        filter { includeGroup 'fRiHVvU7' }
+    }
 }
 
 base {
@@ -189,6 +202,11 @@ dependencies {
     // against it to drive its clear (X) button.
     localRuntime     '9098:636:crafting-transmutation-tablet-1.21.1-1.1.2@jar'
     testCompileOnly  '9098:636:crafting-transmutation-tablet-1.21.1-1.1.2@jar'
+
+    // EMI 1.1.24 (Modrinth project fRiHVvU7, version 5sIPA1To), the version the Pack ships. Optional and client-only:
+    // only client/emi references it, and EMI loads that package itself through @EmiEntrypoint. Compile against it but
+    // don't load it in dev runs or GameTests.
+    compileOnly      'fRiHVvU7:5sIPA1To:emi-1.1.24+1.21.1+neoforge@jar'
 
     // Example optional mod dependency with JEI
     // The JEI API is declared for compile time use, while the full JEI artifact is used at runtime
