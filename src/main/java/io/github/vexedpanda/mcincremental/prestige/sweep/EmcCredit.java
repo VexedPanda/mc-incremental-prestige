@@ -30,9 +30,9 @@ import net.minecraft.world.level.material.Fluid;
  * amounts, which {@link #creditTo} pays through {@link WorldEmc#addFluidEmc} so fractions of an EMC are kept exactly.
  * Collect everything first, then credit once; crediting also discovers every item and fluid collected (pack ADR-0009).
  *
- * <p>A {@linkplain #learnedOnly learned-only} credit (the Prestige sweep's) takes only what the world's Knowledge
- * already holds: {@link #addItem} and {@link #addFluid} ignore anything else, and callers use {@link #accepts} and
- * {@link #acceptsFluid} to leave it where it is. An unfiltered credit ({@code new EmcCredit()}) accepts everything.
+ * <p>A credit ({@link #learnedOnly}, the Prestige sweep's) takes only what the world's Knowledge already holds:
+ * {@link #addItem} and {@link #addFluid} ignore anything else, and callers use {@link #accepts} and
+ * {@link #acceptsFluid} to leave it where it is.
  *
  * <p>Converting stacks ({@link #take}, {@link #addAndClear}) never destroys an item: a container item (a shulker box's
  * {@code container} contents, a bundle's {@code bundle_contents}, nested to any depth) is unpacked and each content
@@ -42,8 +42,7 @@ import net.minecraft.world.level.material.Fluid;
  * credited at its own empty value only once it is empty. Server thread only.
  */
 public final class EmcCredit {
-    /** The server whose Knowledge filters this credit; null for an unfiltered credit. */
-    @Nullable
+    /** The server whose Knowledge filters this credit. */
     private final MinecraftServer learnedOn;
     private BigInteger emc = BigInteger.ZERO;
     /** mB by source fluid; only fluids with an EMC value. */
@@ -51,12 +50,7 @@ public final class EmcCredit {
     /** Each distinct item collected, for Discovery. */
     private final Set<ItemInfo> items = new LinkedHashSet<>();
 
-    /** An unfiltered credit: accepts everything. */
-    public EmcCredit() {
-        this(null);
-    }
-
-    private EmcCredit(@Nullable MinecraftServer learnedOn) {
+    private EmcCredit(MinecraftServer learnedOn) {
         this.learnedOn = learnedOn;
     }
 
@@ -68,15 +62,14 @@ public final class EmcCredit {
         return new EmcCredit(server);
     }
 
-    /** Whether this credit takes the stack: always if unfiltered, else only a non-empty known one. */
+    /** Whether this credit takes the stack: only a non-empty known one. */
     public boolean accepts(ItemStack stack) {
-        if (learnedOn == null) return true;
         return !stack.isEmpty() && WorldEmc.knows(learnedOn, stack);
     }
 
-    /** Whether this credit takes the fluid: always if unfiltered, else only a known one. */
+    /** Whether this credit takes the fluid: only a known one. */
     public boolean acceptsFluid(Fluid fluid) {
-        return learnedOn == null || WorldEmc.knowsFluid(learnedOn, fluid);
+        return WorldEmc.knowsFluid(learnedOn, fluid);
     }
 
     /** Adds an amount of whole EMC. */
@@ -223,8 +216,8 @@ public final class EmcCredit {
     }
 
     /**
-     * Credits everything collected to the world's balance, and discovers it. A learned-only credit holds nothing new
-     * to discover; an unfiltered one ({@code MissedPrestige}'s ender chest conversion) can.
+     * Credits everything collected to the world's balance, and discovers it (a learned-only credit normally holds
+     * nothing new to discover).
      */
     public void creditTo(MinecraftServer server) {
         WorldEmc.addEmc(server, emc);

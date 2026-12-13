@@ -14,7 +14,6 @@ import io.github.vexedpanda.mcincremental.prestige.controller.PrestigeItem;
 import io.github.vexedpanda.mcincremental.prestige.controller.PrestigeItems;
 import io.github.vexedpanda.mcincremental.prestige.emc.WorldEmc;
 import moze_intel.projecte.api.ItemInfo;
-import moze_intel.projecte.api.proxy.IEMCProxy;
 import io.github.vexedpanda.mcincremental.prestige.run.RunArea;
 import io.github.vexedpanda.mcincremental.prestige.run.RunAreas;
 import io.github.vexedpanda.mcincremental.prestige.run.StartingItems;
@@ -99,7 +98,7 @@ public class PrestigeGameTests {
     }
 
     @GameTest(template = GameTests.EMPTY_TEMPLATE, batch = "prestige_keep_inventory", timeoutTicks = 400)
-    public static void prestigeKeepsAnOnlinePlayersWholeInventoryAndCreditsOnlyTheirEnderChest(GameTestHelper helper) {
+    public static void prestigeKeepsAnOnlinePlayersWholeInventoryAndEnderChestUncredited(GameTestHelper helper) {
         GameTests.rebuildEmcMap(helper);
         MinecraftServer server = helper.getLevel().getServer();
         helper.startSequence()
@@ -119,11 +118,12 @@ public class PrestigeGameTests {
 
                         runPrestigeAndChoose(helper);
 
-                        // Only the ender chest's gold ingot, at 2048 (ProjectE default).
+                        // Nothing is credited: not the inventory, not the ender chest.
                         BigInteger credit = WorldEmc.balance(server).subtract(before);
-                        helper.assertTrue(credit.equals(BigInteger.valueOf(2048)),
-                                "Only the ender chest should be credited (2048), got " + credit);
-                        helper.assertTrue(player.getEnderChestInventory().isEmpty(), "The ender chest should be emptied");
+                        helper.assertTrue(credit.signum() == 0, "Nothing should be credited, got " + credit);
+                        ItemStack ender = player.getEnderChestInventory().getItem(0);
+                        helper.assertTrue(ender.is(Items.GOLD_INGOT) && ender.getCount() == 1,
+                                "The ender chest should be kept, got " + ender);
                         helper.assertTrue(player.getInventory().countItem(Items.DIAMOND) == 5, "The diamonds should be kept");
                         helper.assertTrue(player.getInventory().armor.get(3).is(Items.GOLDEN_HELMET), "The helmet should be kept");
                         helper.assertTrue(player.getInventory().offhand.get(0).is(Items.GOLD_INGOT), "The offhand should be kept");
@@ -406,9 +406,9 @@ public class PrestigeGameTests {
 
                         helper.assertTrue(level.getBlockState(pos).isAir(),
                                 "The choice should sweep the diamond block, found " + level.getBlockState(pos));
-                        helper.assertTrue(player.getEnderChestInventory().isEmpty(), "The choice should convert the ender chest");
-                        long gold = 3 * IEMCProxy.INSTANCE.getValue(Items.GOLD_INGOT);
-                        PrestigeSweepGameTests.assertCredited(helper, before, PrestigeSweepGameTests.diamondBlockEmc(helper) + gold);
+                        helper.assertTrue(player.getEnderChestInventory().countItem(Items.GOLD_INGOT) == 3,
+                                "The choice should keep the ender chest");
+                        PrestigeSweepGameTests.assertCredited(helper, before, PrestigeSweepGameTests.diamondBlockEmc(helper));
                         helper.assertTrue(args(messages, SUMMARY_KEY) != null, "The summary should be sent at the choice, got " + messages);
                     } finally {
                         player.discard();

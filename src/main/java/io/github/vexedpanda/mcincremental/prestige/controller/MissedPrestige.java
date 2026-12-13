@@ -7,7 +7,6 @@ import io.github.vexedpanda.mcincremental.prestige.network.CandidateNetwork;
 import io.github.vexedpanda.mcincremental.prestige.run.RunArea;
 import io.github.vexedpanda.mcincremental.prestige.run.RunAreas;
 import io.github.vexedpanda.mcincremental.prestige.run.StartingItems;
-import io.github.vexedpanda.mcincremental.prestige.sweep.EmcCredit;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.TickTask;
 import net.neoforged.bus.api.EventPriority;
@@ -23,9 +22,8 @@ import net.neoforged.neoforge.registries.NeoForgeRegistries;
 
 /**
  * A Prestige only reaches the players online. Every player remembers the last Run they took part in; one who joins
- * having missed a Prestige catches up as if they had been there: their ender chest is credited to the world's EMC
- * balance at full value and emptied, they keep their inventory (uncredited), are topped up with any starting items
- * they lack and are moved into the current Run area, in its Run dimension. A player joining for the first time
+ * having missed a Prestige catches up as if they had been there: they keep their inventory and their ender chest
+ * (nothing is credited), are topped up with any starting items they lack and are moved into the current Run area, in its Run dimension. A player joining for the first time
  * during a Run outside the Overworld is moved into it too. A Prestige counts as missed once its choice has started the next
  * Run; one only offered (or cancelled) is not. Server thread only.
  */
@@ -77,8 +75,8 @@ public final class MissedPrestige {
     /**
      * A player joining while Candidate areas are offered (already caught up on any earlier Prestige they missed) is
      * shown the candidates, in chat and on the Candidate selection screen, and held still like everyone else ({@link
-     * ChoosingFreeze}). Nothing of theirs is converted yet: the choice converts their ender chest with everyone
-     * else's, if they are still online then (otherwise they catch up on their next join), and moves them.
+     * ChoosingFreeze}). The choice moves them with everyone else, if they are still online then (otherwise they catch up
+     * on their next join); it never converts anything they hold.
      */
     private static void showCandidates(ServerPlayer player) {
         var server = player.getServer();
@@ -102,9 +100,6 @@ public final class MissedPrestige {
     }
 
     private static void catchUp(ServerPlayer player, RunArea area) {
-        EmcCredit credit = new EmcCredit();
-        credit.addAndClear(player.getEnderChestInventory());
-        credit.creditTo(player.getServer());
         StartingItems.topUp(player);
         if (player.level().dimension().equals(area.dimension())) {
             RunAreas.teleport(player, area);
@@ -112,7 +107,7 @@ public final class MissedPrestige {
         } else {
             moveNextTick(player, area);
         }
-        McIncrementalPrestige.LOGGER.info("{} missed a Prestige: credited {} and moved to the Run area around {}",
-                player.getScoreboardName(), credit, area.centre());
+        McIncrementalPrestige.LOGGER.info("{} missed a Prestige: moved to the Run area around {}",
+                player.getScoreboardName(), area.centre());
     }
 }

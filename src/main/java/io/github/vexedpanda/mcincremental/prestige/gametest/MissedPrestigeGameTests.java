@@ -19,16 +19,16 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
- * A player offline during a Prestige catches up on their next join, as if they had been there: their ender chest is
- * credited and emptied, they keep their inventory (uncredited, with no second starting tablet) and are moved into the
- * current Run area. A Prestige is missed only once its choice has started the next Run: one still offering Candidate
- * areas converts whoever is online at its choice. Each test runs a Prestige, so each has its own batch.
+ * A player offline during a Prestige catches up on their next join, as if they had been there: they keep their
+ * inventory and ender chest (uncredited, with no second starting tablet) and are moved into the current Run area. A
+ * Prestige is missed only once its choice has started the next Run: one still offering Candidate areas moves whoever is
+ * online at its choice. Each test runs a Prestige, so each has its own batch.
  */
 @GameTestHolder(McIncrementalPrestige.MODID)
 @PrefixGameTestTemplate(false)
 public class MissedPrestigeGameTests {
     @GameTest(template = GameTests.EMPTY_TEMPLATE, batch = "missed_prestige", timeoutTicks = 400)
-    public static void aPlayerAbsentDuringAPrestigeKeepsTheirInventoryAndIsCreditedTheirEnderChestAndMovedOnRejoin(
+    public static void aPlayerAbsentDuringAPrestigeKeepsTheirInventoryAndEnderChestAndIsMovedOnRejoin(
             GameTestHelper helper) {
         GameTests.rebuildEmcMap(helper);
         MinecraftServer server = helper.getLevel().getServer();
@@ -46,11 +46,10 @@ public class MissedPrestigeGameTests {
 
                     ServerPlayer back = rejoin(helper, "absentee", saved);
 
-                    // Only the ender chest's gold ingot, at 2048 (ProjectE default).
+                    // Nothing is credited: the inventory and the ender chest are both kept.
                     BigInteger credit = WorldEmc.balance(server).subtract(before);
-                    helper.assertTrue(credit.equals(BigInteger.valueOf(2048)),
-                            "Only the ender chest should be credited (2048), got " + credit);
-                    helper.assertTrue(back.getEnderChestInventory().isEmpty(), "The ender chest should be emptied");
+                    helper.assertTrue(credit.signum() == 0, "Nothing should be credited, got " + credit);
+                    helper.assertTrue(back.getEnderChestInventory().countItem(Items.GOLD_INGOT) == 1, "The ender chest should be kept");
                     helper.assertTrue(back.getInventory().countItem(Items.DIAMOND) == 5, "The inventory should be kept");
                     PrestigeGameTests.assertHoldsOneTablet(helper, back);
                     RunArea area = RunAreas.current(server).orElseThrow(() -> new GameTestAssertException("No Run area"));
@@ -87,7 +86,7 @@ public class MissedPrestigeGameTests {
     }
 
     @GameTest(template = GameTests.EMPTY_TEMPLATE, batch = "missed_prestige_mid_choice", timeoutTicks = 400)
-    public static void aPlayerWhoMissedAPrestigeAndJoinsMidChoiceCatchesUpThenIsConvertedAndMovedByTheChoice(
+    public static void aPlayerWhoMissedAPrestigeAndJoinsMidChoiceCatchesUpThenIsMovedByTheChoice(
             GameTestHelper helper) {
         GameTests.rebuildEmcMap(helper);
         MinecraftServer server = helper.getLevel().getServer();
@@ -108,29 +107,26 @@ public class MissedPrestigeGameTests {
 
                     ServerPlayer back = rejoin(helper, "latecomer", saved);
 
-                    // Caught up on the missed Prestige as when no choice is pending: only the ender chest's gold ingot,
-                    // at 2048 (ProjectE default), and moved into the current Run area.
+                    // Caught up on the missed Prestige as when no choice is pending: nothing credited, the ender chest
+                    // kept, and moved into the current Run area.
                     BigInteger credit = WorldEmc.balance(server).subtract(before);
-                    helper.assertTrue(credit.equals(BigInteger.valueOf(2048)),
-                            "Catching up should credit only the ender chest (2048), got " + credit);
-                    helper.assertTrue(back.getEnderChestInventory().isEmpty(), "The ender chest should be emptied");
+                    helper.assertTrue(credit.signum() == 0, "Catching up should credit nothing, got " + credit);
+                    helper.assertTrue(back.getEnderChestInventory().countItem(Items.GOLD_INGOT) == 1, "The ender chest should be kept");
                     helper.assertTrue(back.getInventory().countItem(Items.DIAMOND) == 5, "The inventory should be kept");
                     PrestigeGameTests.assertHoldsOneTablet(helper, back);
                     helper.assertTrue(missed.contains(back.blockPosition()),
                             "The player at " + back.blockPosition() + " should be in the current Run area around " + missed.centre());
                     helper.assertTrue(CandidateAreas.offered(server).size() == 3, "The candidates should still be offered");
 
-                    // Online at the choice, so converted with everyone else.
-                    back.getEnderChestInventory().addItem(new ItemStack(Items.GOLD_INGOT));
-                    BigInteger beforeChoice = WorldEmc.balance(server);
+                    // Online at the choice, so moved with everyone else; the ender chest is still kept.
                     CandidateAreaGameTests.choose(helper, 1);
 
-                    helper.assertTrue(back.getEnderChestInventory().isEmpty(), "The choice should convert the ender chest");
-                    helper.assertTrue(WorldEmc.balance(server).subtract(beforeChoice).compareTo(BigInteger.valueOf(2048)) >= 0,
-                            "The choice should credit the ender chest's gold ingot");
+                    helper.assertTrue(back.getEnderChestInventory().countItem(Items.GOLD_INGOT) == 1,
+                            "The choice should keep the ender chest");
                     PrestigeGameTests.assertHoldsOneTablet(helper, back);
                     helper.assertTrue(back.getInventory().countItem(Items.DIAMOND) == 5, "The inventory should still be kept");
                     RunArea area = RunAreas.current(server).orElseThrow(() -> new GameTestAssertException("No Run area"));
+                    helper.assertFalse(area.equals(missed), "The choice should start a new Run");
                     helper.assertTrue(area.contains(back.blockPosition()),
                             "The player at " + back.blockPosition() + " should be in the chosen Run area around " + area.centre());
                     back.discard();
@@ -139,7 +135,7 @@ public class MissedPrestigeGameTests {
     }
 
     @GameTest(template = GameTests.EMPTY_TEMPLATE, batch = "missed_offer_only", timeoutTicks = 400)
-    public static void aPlayerWhoLeftBeforeTheOfferAndRejoinsMidChoiceIsConvertedOnlyAtTheChoice(GameTestHelper helper) {
+    public static void aPlayerWhoLeftBeforeTheOfferAndRejoinsMidChoiceIsMovedOnlyByTheChoice(GameTestHelper helper) {
         GameTests.rebuildEmcMap(helper);
         MinecraftServer server = helper.getLevel().getServer();
         helper.startSequence()
@@ -158,16 +154,42 @@ public class MissedPrestigeGameTests {
 
                     helper.assertTrue(WorldEmc.balance(server).equals(before), "Rejoining mid-choice should credit nothing");
                     helper.assertTrue(back.getEnderChestInventory().countItem(Items.GOLD_INGOT) == 1,
-                            "The ender chest should wait for the choice");
+                            "The ender chest should be kept at the rejoin");
 
                     CandidateAreaGameTests.choose(helper, 1);
 
-                    helper.assertTrue(back.getEnderChestInventory().isEmpty(), "The choice should convert the ender chest");
-                    helper.assertTrue(WorldEmc.balance(server).subtract(before).compareTo(BigInteger.valueOf(2048)) >= 0,
-                            "The choice should credit the ender chest's gold ingot");
+                    helper.assertTrue(back.getEnderChestInventory().countItem(Items.GOLD_INGOT) == 1,
+                            "The choice should keep the ender chest");
                     RunArea area = RunAreas.current(server).orElseThrow(() -> new GameTestAssertException("No Run area"));
                     helper.assertTrue(area.contains(back.blockPosition()),
                             "The player at " + back.blockPosition() + " should be in the chosen Run area around " + area.centre());
+                    back.discard();
+                }))
+                .thenSucceed();
+    }
+
+    @GameTest(template = GameTests.EMPTY_TEMPLATE, batch = "missed_prestige_shulkers", timeoutTicks = 400)
+    public static void aPlayerAbsentDuringAPrestigeKeepsTheirFilledShulkerBoxesUncreditedOnRejoin(GameTestHelper helper) {
+        GameTests.rebuildEmcMap(helper);
+        MinecraftServer server = helper.getLevel().getServer();
+        helper.startSequence()
+                .thenWaitUntil(() -> GameTests.assertEmcMapBuilt(helper))
+                .thenExecute(() -> PrestigeGameTests.withWorldRestored(helper, () -> {
+                    ServerPlayer player = GameTests.joinedPlayer(helper, "shulkeraway");
+                    PrestigeSweepContainerGameTests.HeldShulkers held = PrestigeSweepContainerGameTests.HeldShulkers.give(helper, player);
+                    CompoundTag saved = leave(player);
+
+                    PrestigeGameTests.runPrestigeAndChoose(helper);
+                    BigInteger before = WorldEmc.balance(server);
+
+                    ServerPlayer back = rejoin(helper, "shulkeraway", saved);
+
+                    held.assertKept(helper, back);
+                    BigInteger credit = WorldEmc.balance(server).subtract(before);
+                    helper.assertTrue(credit.signum() == 0, "Nothing should be credited, got " + credit);
+                    RunArea area = RunAreas.current(server).orElseThrow(() -> new GameTestAssertException("No Run area"));
+                    helper.assertTrue(area.contains(back.blockPosition()),
+                            "The player at " + back.blockPosition() + " should be caught up into the Run area around " + area.centre());
                     back.discard();
                 }))
                 .thenSucceed();

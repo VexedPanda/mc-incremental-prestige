@@ -55,9 +55,10 @@ public final class Prestige {
     /**
      * The second step of a Prestige: ends the old Run and starts the next in Candidate area {@code number} (from 1) for
      * everyone. First a {@linkplain Discovery#scan Discovery scan}, catching what was made or picked up since the last
-     * periodic scan; then the Prestige sweep of the old Run area and every online player's ender chest, into one credit
-     * to the world's EMC balance. Both take only what the world's Knowledge holds; unknown things are left where they
-     * are. Players keep their inventory (main, armour, offhand, crafting grid, cursor and any open menu), uncredited.
+     * periodic scan; then the Prestige sweep of the old Run area, into one credit to the world's EMC balance. It takes
+     * only what the world's Knowledge holds; unknown things are left where they are. Players keep their inventory (main,
+     * armour, offhand, crafting grid, cursor and any open menu) and their ender chest, uncredited, container items such
+     * as shulker boxes and bundles included, contents and all.
      * Then the usual Run start (starting items, border, world spawn, Run snapshot, teleport); every player's Candidate
      * selection screen closes and every player is told the EMC gained and the new balance. The command and the screen
      * both choose through here. The first choice wins: with no candidates offered (none yet, already chosen, or
@@ -71,7 +72,7 @@ public final class Prestige {
         chosen.ifPresent(area -> {
             List<ServerPlayer> players = players(server);
             BigInteger before = WorldEmc.balance(server);
-            sweepOldRun(server, players);
+            sweepOldRun(server);
             BigInteger after = WorldEmc.balance(server);
             for (ServerPlayer player : players) StartingItems.topUp(player);
             startRun(server, area, players);
@@ -86,17 +87,16 @@ public final class Prestige {
     }
 
     /**
-     * After a Discovery scan, sweeps the old Run area and converts every player's ender chest into one credit (owner
-     * decisions: ender chests are converted, #30, unknown items in them stay; inventories are kept, superseding #57's
-     * conversion). Runs before the next Run starts, which replaces the current Run area and its snapshot.
+     * After a Discovery scan, sweeps the old Run area and credits it (owner decisions: inventories are kept, superseding
+     * #57's conversion; ender chests are kept like inventories, superseding #30's ender chest conversion). Runs before
+     * the next Run starts, which replaces the current Run area and its snapshot.
      */
-    private static void sweepOldRun(MinecraftServer server, List<ServerPlayer> players) {
+    private static void sweepOldRun(MinecraftServer server) {
         long start = System.nanoTime();
         Discovery.scan(server);
         EmcCredit credit = PrestigeSweep.sweep(server);
-        for (ServerPlayer player : players) credit.addAndClear(player.getEnderChestInventory());
         credit.creditTo(server);
-        McIncrementalPrestige.LOGGER.info("Prestige: scan, sweep and ender chests credited {} in {} ms", credit,
+        McIncrementalPrestige.LOGGER.info("Prestige: scan and sweep credited {} in {} ms", credit,
                 (System.nanoTime() - start) / 1_000_000);
     }
 
@@ -122,7 +122,7 @@ public final class Prestige {
 
     /**
      * Starts the world's first Run if it has none yet: a new Overworld Run area, picked as a candidate would be but with
-     * no choice, and no sweep, ender chest conversion or starting items. Does nothing for a world that already has a Run.
+     * no choice, and no sweep or starting items. Does nothing for a world that already has a Run.
      *
      * @return the first Run area, or empty if the world already had a Run
      */
