@@ -142,7 +142,7 @@ public class StartingItemsGameTests {
     public static void aPlayerHoldingASubstituteIsNotGivenTheStartingItem(GameTestHelper helper) {
         List<? extends String> saved = Config.STARTING_ITEM_SUBSTITUTES.get();
         try {
-            // The Pack's substitute (the Crafting Transmutation Tablet) isn't installed here: a stick stands in for it.
+            // A stick stands in for the Pack's substitute (the Overhaul's Portable Transmutation Crafting Table), an optional mod.
             Config.STARTING_ITEM_SUBSTITUTES.set(List.of(TABLET_ID + "=minecraft:stick"));
             ServerPlayer player = GameTests.joinedPlayer(helper, "crafter");
             player.getInventory().clearContent();
@@ -161,7 +161,7 @@ public class StartingItemsGameTests {
     public static void aPlayerHoldingASubstituteWithDataIsNotGivenTheStartingItem(GameTestHelper helper) {
         List<? extends String> saved = Config.STARTING_ITEM_SUBSTITUTES.get();
         try {
-            // A used Crafting Transmutation Tablet keeps its furnace in custom data: a stick with custom data stands in.
+            // An upgraded Portable Transmutation Crafting Table carries a data component: a stick with custom data stands in.
             Config.STARTING_ITEM_SUBSTITUTES.set(List.of(TABLET_ID + "=minecraft:stick"));
             ServerPlayer player = GameTests.joinedPlayer(helper, "usedcrafter");
             player.getInventory().clearContent();

@@ -23,7 +23,7 @@ public final class Config {
     public static final ModConfigSpec.ConfigValue<List<? extends String>> STARTING_ITEM_SUBSTITUTES = BUILDER
             .comment("starting_item=substitute pairs: a player holding the substitute is not given the starting item.")
             .defineListAllowEmpty("startingItemSubstitutes",
-                    List.of("projecte:transmutation_tablet=craftingtransmutationtablet:crafting_transmutation_tablet"), () -> "",
+                    List.of("projecte:transmutation_tablet=transtable_overhaul:portable_transmutation_crafting_table"), () -> "",
                     o -> o instanceof String s && s.split("=", -1).length == 2
                             && ResourceLocation.tryParse(s.split("=")[0]) != null && ResourceLocation.tryParse(s.split("=")[1]) != null);
 
