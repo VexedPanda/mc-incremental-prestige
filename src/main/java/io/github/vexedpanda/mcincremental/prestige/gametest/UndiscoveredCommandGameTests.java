@@ -66,16 +66,13 @@ public class UndiscoveredCommandGameTests {
                             helper.assertTrue(found.ores().isEmpty(), "No pickaxe known, so no ore is new, got " + found.ores());
 
                             // A non-operator player can run it.
-                            int result = server.getCommands().getDispatcher().execute("undiscovered",
-                                    player.createCommandSourceStack().withPermission(0));
+                            int result = run(server, player.createCommandSourceStack().withPermission(0));
                             helper.assertTrue(result == found.count(), "The command should return the count, got " + result);
                         });
                         Component blocks = withKey(messages, UndiscoveredCommand.BLOCKS_KEY);
                         String clayName = new ItemStack(Items.CLAY).getHoverName().getString();
                         helper.assertTrue(blocks != null && blocks.getString().contains(clayName),
                                 "The reply should list " + clayName + ", got " + messages);
-                    } catch (com.mojang.brigadier.exceptions.CommandSyntaxException e) {
-                        throw new IllegalStateException(e);
                     } finally {
                         level.setBlock(clayAt, clayWas, 2);
                         level.setBlock(obsidianAt, obsidianWas, 2);
@@ -92,14 +89,21 @@ public class UndiscoveredCommandGameTests {
         RunAreas.replaceVisited(server, List.of());
         try {
             helper.assertTrue(UndiscoveredCommand.find(server).isEmpty(), "No Run, so no Run area to read");
-            int result = server.getCommands().getDispatcher().execute("undiscovered", server.createCommandSourceStack());
+            int result = run(server, server.createCommandSourceStack());
             helper.assertTrue(result == 0, "The command should fail with no Run, got " + result);
-        } catch (com.mojang.brigadier.exceptions.CommandSyntaxException e) {
-            throw new IllegalStateException(e);
         } finally {
             RunAreas.replaceVisited(server, visited);
         }
         helper.succeed();
+    }
+
+    /** Runs {@code /undiscovered} as {@code source}: its result, 0 on failure. */
+    private static int run(MinecraftServer server, net.minecraft.commands.CommandSourceStack source) {
+        try {
+            return server.getCommands().getDispatcher().execute("undiscovered", source);
+        } catch (com.mojang.brigadier.exceptions.CommandSyntaxException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     private static ResourceLocation id(net.minecraft.world.item.Item item) {
