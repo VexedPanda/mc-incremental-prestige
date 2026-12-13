@@ -8,7 +8,6 @@ import javax.annotation.Nullable;
 import io.github.vexedpanda.mcincremental.prestige.barrel.EmcBarrelBlockEntity;
 import io.github.vexedpanda.mcincremental.prestige.intake.EmcIntakeBlockEntity;
 import io.github.vexedpanda.mcincremental.prestige.emc.FluidEmc;
-import io.github.vexedpanda.mcincremental.prestige.emc.ItemEmc;
 import io.github.vexedpanda.mcincremental.prestige.sweep.gt.GtRecipesInProgress;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -32,14 +31,16 @@ import net.neoforged.neoforge.items.wrapper.InvWrapper;
  * and fluid handler capabilities, so it works for any mod's machines (GT buses, hatches and machines included) without
  * depending on them. Server thread only.
  *
- * <p>Items: every slot of every handler (unsided, then each side) is extracted; what a handler won't hand out (a GT
- * input bus, a furnace's fuel slot) is cleared with {@link IItemHandlerModifiable#setStackInSlot} and credited too.
- * Fluids with an EMC value are drained the same way. Only what the credit {@linkplain EmcCredit#accepts accepts} (the
- * world's Knowledge) is taken: an unknown stack or fluid stays in its slot or tank, and a block still holding one with
- * an EMC value is kept, so it isn't lost with the block. Anything else still left can't be taken out: it is credited
- * only if the block is about to be removed (it goes with the block entity), counted once, from the unsided handler; a
- * kept block keeps it and nothing is credited. The same goes for the inputs a GregTech machine consumed for a recipe it hasn't
- * finished ({@link GtRecipesInProgress}, only with GregTech installed).
+ * <p>Items: every slot of every handler (unsided, then each side) is {@linkplain EmcCredit#take taken}: extracted
+ * while the credit takes it whole; what a handler won't hand out (a GT input bus, a furnace's fuel slot), and a container
+ * item the credit takes only part of, is replaced with {@link IItemHandlerModifiable#setStackInSlot} by its leftover.
+ * Fluids with an EMC value are drained the same way. Only what the credit takes leaves a slot: an unknown or worthless
+ * stack, and a container item still holding one, stays in its slot, and a block still holding such a leftover (or an
+ * unknown fluid with an EMC value) is kept, so nothing is lost with the block. Anything takeable but still left (a
+ * handler that neither hands it out nor can be set) is credited only if the block is about to be removed (it goes with
+ * the block entity), counted once, from the unsided handler; a kept block keeps it and nothing is credited. The same
+ * goes for the inputs a GregTech machine consumed for a recipe it hasn't finished ({@link GtRecipesInProgress}, only
+ * with GregTech installed).
  *
  * <p>Skipped entirely: unrolled loot containers (reading them would roll the loot), EMC barrels and EMC intakes (their
  * handlers are the world balance itself and hold nothing, docs/emc-barrel.md, docs/emc-intake.md).
@@ -57,8 +58,9 @@ final class SweptContents {
      *
      * @param removable whether the sweep removes the block afterwards (unless this returns true), so anything that can't
      *     be taken out is lost with it
-     * @return whether the block still holds an item or fluid with an EMC value that {@code credit} doesn't accept, so
-     *     the sweep must keep it; nothing that can't be taken out is credited then
+     * @return whether the block still holds a leftover (an item {@code credit} won't {@linkplain EmcCredit#take take},
+     *     or a fluid with an EMC value it doesn't accept), so the sweep must keep it; nothing that can't be taken out is
+     *     credited then
      */
     static boolean drain(ServerLevel level, BlockPos pos, @Nullable BlockEntity blockEntity, boolean removable, EmcCredit credit) {
         if (blockEntity instanceof EmcBarrelBlockEntity || blockEntity instanceof EmcIntakeBlockEntity) return false;
@@ -75,10 +77,10 @@ final class SweptContents {
         for (IFluidHandler handler : tanks) {
             for (int tank = 0; tank < handler.getTanks(); tank++) drainTank(handler, tank, credit);
         }
-        if (holdsUnknown(items, tanks, credit)) return true;
+        if (holdsLeftovers(items, tanks, credit)) return true;
         if (removable && !items.isEmpty()) {
             IItemHandler all = items.get(0);
-            for (int slot = 0; slot < all.getSlots(); slot++) credit.addItem(all.getStackInSlot(slot));
+            for (int slot = 0; slot < all.getSlots(); slot++) credit.take(all.getStackInSlot(slot));
         }
         if (removable && !tanks.isEmpty()) {
             IFluidHandler all = tanks.get(0);
@@ -92,13 +94,13 @@ final class SweptContents {
         return false;
     }
 
-    /** Whether any handler still holds an item or fluid with an EMC value that {@code credit} doesn't accept. */
-    private static boolean holdsUnknown(List<IItemHandler> items, List<IFluidHandler> tanks, EmcCredit credit) {
+    /**
+     * Whether any handler still holds a leftover: an item {@code credit} won't take whole (unknown, worthless, or a
+     * container item holding such an item), or a fluid with an EMC value that it doesn't accept.
+     */
+    private static boolean holdsLeftovers(List<IItemHandler> items, List<IFluidHandler> tanks, EmcCredit credit) {
         for (IItemHandler handler : items) {
-            for (int slot = 0; slot < handler.getSlots(); slot++) {
-                ItemStack stack = handler.getStackInSlot(slot);
-                if (!stack.isEmpty() && ItemEmc.stackValue(stack).signum() > 0 && !credit.accepts(stack)) return true;
-            }
+            if (holdsLeftovers(handler, credit)) return true;
         }
         for (IFluidHandler handler : tanks) {
             for (int tank = 0; tank < handler.getTanks(); tank++) {
@@ -109,19 +111,34 @@ final class SweptContents {
         return false;
     }
 
-    private static void drainSlot(IItemHandler handler, int slot, EmcCredit credit) {
+    /** Whether any slot of the handler holds an item {@code credit} won't take whole. */
+    static boolean holdsLeftovers(IItemHandler handler, EmcCredit credit) {
+        for (int slot = 0; slot < handler.getSlots(); slot++) {
+            if (!credit.leftover(handler.getStackInSlot(slot)).isEmpty()) return true;
+        }
+        return false;
+    }
+
+    /**
+     * Takes what {@code credit} will of the slot: extracts it while the credit takes it whole, then replaces whatever is
+     * still there and partly or wholly takeable (stuck, or a container item holding leftovers) by its leftover, if the
+     * handler can be set.
+     */
+    static void drainSlot(IItemHandler handler, int slot, EmcCredit credit) {
         for (int i = 0; i < MAX_PULLS; i++) {
             ItemStack in = handler.getStackInSlot(slot);
-            if (in.isEmpty() || !credit.accepts(in)) return;
+            if (in.isEmpty() || !credit.leftover(in).isEmpty()) break;
             ItemStack out = handler.extractItem(slot, in.getCount(), false);
             if (out.isEmpty()) break;
-            credit.addItem(out);
+            ItemStack rest = credit.take(out);
+            // Only if the extracted stack differs from what the slot showed: put back what wasn't taken.
+            if (!rest.isEmpty()) handler.insertItem(slot, rest, false);
         }
         ItemStack stuck = handler.getStackInSlot(slot);
-        if (!stuck.isEmpty() && credit.accepts(stuck) && handler instanceof IItemHandlerModifiable modifiable) {
-            credit.addItem(stuck.copy());
-            modifiable.setStackInSlot(slot, ItemStack.EMPTY);
-        }
+        if (stuck.isEmpty() || !(handler instanceof IItemHandlerModifiable modifiable)) return;
+        ItemStack left = credit.leftover(stuck);
+        if (ItemStack.matches(left, stuck)) return;
+        modifiable.setStackInSlot(slot, credit.take(stuck.copy()));
     }
 
     private static void drainTank(IFluidHandler handler, int tank, EmcCredit credit) {

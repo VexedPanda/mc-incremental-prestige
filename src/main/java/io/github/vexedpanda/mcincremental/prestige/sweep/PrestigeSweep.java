@@ -68,13 +68,15 @@ public final class PrestigeSweep {
      *       them are known: a block whose item form is in Knowledge, or a known fluid source with EMC (an unknown block
      *       or fluid is left alone, block entity and all);
      *   <li>drain: every block entity's item and fluid handlers in the swept area, changed or not, and the handlers of
-     *       changed blocks with no block entity (a lava cauldron), taking only known contents; a known changed block
-     *       still holding unknown contents with EMC is kept, so they stay where they are;
+     *       changed blocks with no block entity (a lava cauldron), taking only what the credit takes (known, valued
+     *       items, container items unpacked: {@link EmcCredit#take}); a known changed block still holding a leftover
+     *       (an unknown or worthless item, or unknown contents with EMC) is kept, so nothing is destroyed;
      *   <li>value: every known changed position with EMC, a block entity or a known fluid source with EMC;
      *   <li>remove: those positions, with no drops and no neighbour updates;
      *   <li>fluid sources: known changed positions still holding a known valued fluid source (e.g. leaked into the
      *       margin);
-     *   <li>entities: known dropped items, and known value-holding entities that weren't there at Run start.
+     *   <li>entities: known dropped items, and known value-holding entities that weren't there at Run start (kept if
+     *       they still hold a leftover).
      * </ol>
      *
      * @return the EMC value of everything swept, items and fluids
@@ -181,11 +183,13 @@ public final class PrestigeSweep {
     }
 
     /**
-     * Credits and removes entities in the swept chunks (entities phase, #31): every dropped item {@code credit} accepts,
-     * whenever it appeared, and every other entity holding value (item form plus contents) whose item form it accepts
-     * and that wasn't there at Run start, such as a chest minecart, item frame or armor stand placed during the Run. An
-     * unknown one (a mob's drop, a drowned's trident) was never a player's and is left alone. An accepted entity's
-     * contents are credited whole.
+     * Credits and removes entities in the swept chunks (entities phase, #31): every dropped item, whenever it appeared,
+     * and every other entity holding value (item form plus contents) whose item form {@code credit} accepts and that
+     * wasn't there at Run start, such as a chest minecart, item frame or armor stand placed during the Run. What
+     * {@code credit} won't {@linkplain EmcCredit#take take} is a leftover and stays: an unknown dropped item (a mob's drop,
+     * a drowned's trident) or a worthless one is left alone, and so is what's left of a dropped container item. An
+     * entity is emptied of what the credit takes, then removed and credited at its item form only if nothing is left in
+     * it and its form is worth something; otherwise it is kept, holding its leftovers, as a block is.
      */
     private static void sweepEntities(ServerLevel level, RunSnapshotData snapshot, RunArea area, EmcCredit credit) {
         // Entities are only seen in accessible chunks: hold the swept chunks ticking while collecting them.
@@ -199,20 +203,82 @@ public final class PrestigeSweep {
         for (Entity entity : inBox) {
             if (entity.isRemoved()) continue;
             if (entity instanceof ItemEntity item) {
-                if (!credit.accepts(item.getItem())) continue;
-                credit.addItem(item.getItem());
-            } else {
-                if (snapshot.entities.contains(entity.getUUID()) || !isSweepable(entity)) continue;
-                ItemStack form = form(entity);
-                if (!credit.accepts(form)) continue;
-                BigInteger value = entityValue(entity);
-                if (value.signum() <= 0) continue;
-                // Discarding a container entity spills its contents: they are credited, so empty it first.
-                if (entity instanceof Container container) container.clearContent();
-                credit.addEmc(value);
+                ItemStack left = credit.take(item.getItem());
+                if (left.isEmpty()) {
+                    entity.discard();
+                } else if (!ItemStack.matches(left, item.getItem())) {
+                    item.setItem(left);
+                }
+                continue;
             }
+            if (snapshot.entities.contains(entity.getUUID()) || !isSweepable(entity)) continue;
+            ItemStack form = form(entity);
+            if (!credit.accepts(form)) continue;
+            boolean formValued = ItemEmc.stackValue(form).signum() > 0;
+            if (!formValued && !holdsTakeable(entity, credit)) continue;
+            if (drain(entity, credit) || !formValued) continue;
+            // Discarding a container entity spills its contents: it is empty now, but make sure.
+            if (entity instanceof Container container) container.clearContent();
+            credit.addItem(form);
             entity.discard();
         }
+    }
+
+    /** Whether the entity holds anything {@code credit} would take (part of). */
+    private static boolean holdsTakeable(Entity entity, EmcCredit credit) {
+        for (ItemStack stack : contents(entity)) {
+            if (!stack.isEmpty() && !ItemStack.matches(credit.leftover(stack), stack)) return true;
+        }
+        return false;
+    }
+
+    /**
+     * Takes what {@code credit} will of everything the entity holds, leaving the leftovers in place.
+     *
+     * @return whether the entity still holds a leftover, so it must be kept
+     */
+    private static boolean drain(Entity entity, EmcCredit credit) {
+        if (entity instanceof ItemFrame frame) {
+            ItemStack left = credit.take(frame.getItem());
+            if (!ItemStack.matches(left, frame.getItem())) frame.setItem(left, false);
+            return !left.isEmpty();
+        }
+        if (entity instanceof Container container) {
+            credit.addAndClear(container);
+            return !container.isEmpty();
+        }
+        if (entity instanceof ArmorStand stand) {
+            boolean leftovers = false;
+            for (EquipmentSlot slot : EquipmentSlot.values()) {
+                ItemStack held = stand.getItemBySlot(slot);
+                ItemStack left = credit.take(held);
+                if (!ItemStack.matches(left, held)) stand.setItemSlot(slot, left);
+                leftovers |= !left.isEmpty();
+            }
+            return leftovers;
+        }
+        IItemHandler items = entity.getCapability(Capabilities.ItemHandler.ENTITY);
+        if (items == null) return false;
+        for (int slot = 0; slot < items.getSlots(); slot++) SweptContents.drainSlot(items, slot, credit);
+        return SweptContents.holdsLeftovers(items, credit);
+    }
+
+    /** Everything the entity holds, in the places {@link #drain} reads. */
+    private static List<ItemStack> contents(Entity entity) {
+        List<ItemStack> held = new ArrayList<>();
+        if (entity instanceof ItemFrame frame) {
+            held.add(frame.getItem());
+        } else if (entity instanceof Container container) {
+            for (int slot = 0; slot < container.getContainerSize(); slot++) held.add(container.getItem(slot));
+        } else if (entity instanceof ArmorStand stand) {
+            for (EquipmentSlot slot : EquipmentSlot.values()) held.add(stand.getItemBySlot(slot));
+        } else {
+            IItemHandler items = entity.getCapability(Capabilities.ItemHandler.ENTITY);
+            if (items != null) {
+                for (int slot = 0; slot < items.getSlots(); slot++) held.add(items.getStackInSlot(slot));
+            }
+        }
+        return held;
     }
 
     /**
@@ -230,23 +296,6 @@ public final class PrestigeSweep {
         if (entity instanceof ItemFrame frame) return new ItemStack(frame instanceof GlowItemFrame ? Items.GLOW_ITEM_FRAME : Items.ITEM_FRAME);
         ItemStack form = entity.getPickResult();
         return form == null ? ItemStack.EMPTY : form;
-    }
-
-    /** An entity's EMC: its item form plus everything it holds. */
-    private static BigInteger entityValue(Entity entity) {
-        BigInteger value = ItemEmc.stackValue(form(entity));
-        if (entity instanceof ItemFrame frame) return value.add(ItemEmc.stackValue(frame.getItem()));
-        if (entity instanceof Container container) {
-            for (int slot = 0; slot < container.getContainerSize(); slot++) value = value.add(ItemEmc.stackValue(container.getItem(slot)));
-        } else if (entity instanceof ArmorStand stand) {
-            for (EquipmentSlot slot : EquipmentSlot.values()) value = value.add(ItemEmc.stackValue(stand.getItemBySlot(slot)));
-        } else {
-            IItemHandler items = entity.getCapability(Capabilities.ItemHandler.ENTITY);
-            if (items != null) {
-                for (int slot = 0; slot < items.getSlots(); slot++) value = value.add(ItemEmc.stackValue(items.getStackInSlot(slot)));
-            }
-        }
-        return value;
     }
 
     /**
