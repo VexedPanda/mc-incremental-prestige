@@ -27,8 +27,8 @@ sourceSets.main.resources {
 }
 
 repositories {
-    // ProjectE has no reachable Maven repo for 1.21.1, so fetch the release jar (and Crafting Transmutation Tablet's) from
-    // CurseForge's CDN.
+    // ProjectE has no reachable Maven repo for 1.21.1, so fetch the release jar (and ProjectE Transmutation Table
+    // Overhaul's) from CurseForge's CDN.
     // Coordinates map to https://mediafilez.forgecdn.net/files/<group>/<module>/<revision>.jar
     exclusiveContent {
         forRepository {
@@ -41,7 +41,7 @@ repositories {
         }
         filter {
             includeGroup '6611'
-            includeGroup '9098'
+            includeGroup '9548'
         }
     }
     // EMI isn't on a Maven repo this project can reach, so fetch the release jar from Modrinth's CDN (it carries the API).
@@ -196,12 +196,12 @@ dependencies {
     testCompileOnly  gregtech
     testCompileOnly  '6611:984:ProjectE-1.21.1-PE1.1.0@jar'
 
-    // Crafting Transmutation Tablet 1.1.2 (CurseForge project 1644381, file 9098636), the version the Pack ships. Optional:
-    // the main code doesn't reference it (CraftingTabletClearMixin only hooks a method it adds to ProjectE's
-    // TransmutationContainer), so it is loaded in dev runs and GameTests, and the GameTests in src/test/java compile
-    // against it to drive its clear (X) button.
-    localRuntime     '9098:636:crafting-transmutation-tablet-1.21.1-1.1.2@jar'
-    testCompileOnly  '9098:636:crafting-transmutation-tablet-1.21.1-1.1.2@jar'
+    // ProjectE Transmutation Table Overhaul 1.1.3 (CurseForge file 9548733), the version the Pack ships. Optional: the
+    // main code doesn't reference it (TransmutationCraftingClearMixin names its menu class by string), so it is loaded in
+    // dev runs and GameTests, and the GameTests in src/test/java compile against it to drive its crafting grid's clear
+    // button.
+    localRuntime     '9548:733:transtable_overhaul-1.21.1-1.1.3@jar'
+    testCompileOnly  '9548:733:transtable_overhaul-1.21.1-1.1.3@jar'
 
     // EMI 1.1.24 (Modrinth project fRiHVvU7, version 5sIPA1To), the version the Pack ships. Optional and client-only:
     // only client/emi references it, and EMI loads that package itself through @EmiEntrypoint. Compile against it but

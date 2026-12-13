@@ -29,8 +29,8 @@ import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
  * in the Run area or an ender chest is credited by the Prestige sweep and bought back by the top-up that follows, so
  * the round trip costs nothing; one burnt or put in an EMC intake was already credited. If the balance can't pay, the
  * item is still given, for all the balance there is (it drops to 0), and the player is told so. A player holding one of an
- * item's substitutes ({@link Config#STARTING_ITEM_SUBSTITUTES}, by default the Crafting Transmutation Tablet for the
- * Transmutation Tablet) counts as holding it. Server thread only.
+ * item's substitutes ({@link Config#STARTING_ITEM_SUBSTITUTES}, by default ProjectE Transmutation Table Overhaul's
+ * Portable Transmutation Crafting Table for the Transmutation Tablet) counts as holding it. Server thread only.
  */
 @EventBusSubscriber(modid = McIncrementalPrestige.MODID)
 public final class StartingItems {
@@ -82,7 +82,8 @@ public final class StartingItems {
 
     /**
      * Whether the player holds the item, or one of its substitutes, anywhere in their inventory, armour or offhand. Only
-     * the item counts, not its data components: a used Crafting Transmutation Tablet keeps its furnace in custom data.
+     * the item counts, not its data components: an upgraded Portable Transmutation Crafting Table carries TTO Tweaks'
+     * {@code projecte_tto_tweaks:upgrades} component.
      */
     private static boolean holds(ServerPlayer player, Item item) {
         if (player.getInventory().contains(stack -> stack.is(item))) return true;
