@@ -14,8 +14,8 @@ import net.neoforged.fml.ModList;
  * Which ores are new to the world, read from its Knowledge once per offer of Candidate areas (VexedPanda/Mc-incremental#79).
  * An ore (a GT material) is new when the world's Knowledge lacks it and the world can harvest it:
  * <ul>
- * <li><b>lacks it:</b> Knowledge holds neither anything its ore block drops when mined with a pickaxe, nor any of its
- * ore blocks. An ore whose drops have no EMC can never be discovered, so it is never new;</li>
+ * <li><b>lacks it:</b> Knowledge holds neither anything of its own material its ore block drops when mined with a
+ * pickaxe (not the stone type's dust GT's ore loot may add), nor any of its ore blocks. An ore whose drops have no EMC can never be discovered, so it is never new;</li>
  * <li><b>can harvest it:</b> Knowledge holds a pickaxe that is the correct tool for its ore block (the ore block's
  * vanilla tool tags: {@code needs_stone_tool}, {@code needs_iron_tool}, {@code needs_diamond_tool}, none meaning a
  * wooden pickaxe will do), or a GT miner, which mines any ore.</li>

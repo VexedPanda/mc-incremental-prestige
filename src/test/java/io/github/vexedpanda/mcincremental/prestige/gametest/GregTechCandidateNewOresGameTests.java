@@ -8,6 +8,8 @@ import com.gregtechceu.gtceu.common.data.GTOreVeins;
 import io.github.vexedpanda.mcincremental.prestige.McIncrementalPrestige;
 import io.github.vexedpanda.mcincremental.prestige.controller.CandidateArea;
 import io.github.vexedpanda.mcincremental.prestige.controller.CandidateAreas;
+import io.github.vexedpanda.mcincremental.prestige.emc.WorldEmc;
+import io.github.vexedpanda.mcincremental.prestige.preview.NewOres;
 import io.github.vexedpanda.mcincremental.prestige.run.RunArea;
 import moze_intel.projecte.api.proxy.IEMCProxy;
 import net.minecraft.core.BlockPos;
@@ -103,6 +105,34 @@ public class GregTechCandidateNewOresGameTests {
                 } finally {
                     unplace.run();
                     player.discard();
+                }
+            });
+        }).thenSucceed();
+    }
+
+    /**
+     * GT's ore loot also rolls 0 or 1 dust of the stone type; a known stone dust must not make the ore read as
+     * discovered, or the ore would vanish from {@code /undiscovered} and Candidate previews on every other read.
+     */
+    @GameTest(template = GameTests.EMPTY_TEMPLATE, batch = "candidates_new_stone_dust", timeoutTicks = 600)
+    public static void aKnownStoneDustNeverMakesAnOreDiscovered(GameTestHelper helper) {
+        GameTests.rebuildEmcMap(helper);
+        helper.startSequence().thenWaitUntil(() -> assertRawGoldValued(helper)).thenExecute(() -> {
+            MinecraftServer server = helper.getLevel().getServer();
+            ServerLevel level = server.overworld();
+            ItemStack stoneDust = new ItemStack(BuiltInRegistries.ITEM.get(GtTestVeins.gt("stone_dust")));
+            helper.assertTrue(IEMCProxy.INSTANCE.hasValue(stoneDust), "Stone dust should have EMC, so it can be known");
+            // The loot really does roll stone dust sometimes, so the check below exercises it.
+            boolean rolled = false;
+            for (int i = 0; i < 64 && !rolled; i++) {
+                rolled = goldOreDrops(level, Items.DIAMOND_PICKAXE).stream().anyMatch(d -> d.is(stoneDust.getItem()));
+            }
+            helper.assertTrue(rolled, "GT's gold ore should sometimes drop stone dust");
+            GameTests.withKnowledge(server, List.of(new ItemStack(Items.DIAMOND_PICKAXE), stoneDust), () -> {
+                helper.assertTrue(WorldEmc.knows(server, stoneDust), "Stone dust should be in Knowledge");
+                for (int i = 0; i < 64; i++) {
+                    // A fresh NewOres each time: each caches its answers.
+                    helper.assertTrue(NewOres.of(level).isNew(GOLD), "Gold should be new on every read, wasn't on read " + (i + 1));
                 }
             });
         }).thenSucceed();

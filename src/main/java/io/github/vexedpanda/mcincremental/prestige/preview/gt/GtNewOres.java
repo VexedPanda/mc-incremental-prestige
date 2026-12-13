@@ -10,6 +10,7 @@ import java.util.function.Predicate;
 
 import com.gregtechceu.gtceu.api.data.chemical.ChemicalHelper;
 import com.gregtechceu.gtceu.api.data.chemical.material.Material;
+import com.gregtechceu.gtceu.api.data.chemical.material.stack.MaterialStack;
 import com.gregtechceu.gtceu.api.data.tag.TagPrefix;
 import com.gregtechceu.gtceu.api.data.worldgen.GTOreDefinition;
 import com.gregtechceu.gtceu.api.data.worldgen.generator.VeinGenerator;
@@ -74,11 +75,13 @@ public final class GtNewOres {
         Block ore = stoneOre(material);
         if (ore == null) return false;
         BlockState state = ore.defaultBlockState();
-        // Lacks it: neither its drops nor any of its ore blocks (silk touch) are known.
+        // Lacks it: neither its drops nor any of its ore blocks (silk touch) are known. Only the material's own drops
+        // count: GT's ore loot also rolls a 0-1 dust of the stone type (stone dust), which would hide the ore on
+        // every other read once that dust is known.
         List<ItemStack> drops = Block.getDrops(state, level, BlockPos.ZERO, null, null, new ItemStack(Items.NETHERITE_PICKAXE));
         boolean resource = false;
         for (ItemStack drop : drops) {
-            if (drop.isEmpty() || !IEMCProxy.INSTANCE.hasValue(drop)) continue;
+            if (drop.isEmpty() || !IEMCProxy.INSTANCE.hasValue(drop) || !isOf(drop, material)) continue;
             resource = true;
             if (known.contains(drop.getItem())) return false;
         }
@@ -89,6 +92,12 @@ public final class GtNewOres {
         }
         // Can harvest it: a pickaxe of its tier, or a miner.
         return miner || pickaxes.stream().anyMatch(pickaxe -> pickaxe.isCorrectToolForDrops(state));
+    }
+
+    /** Whether {@code stack} is made of {@code material} (raw ore, gem, dust, ...), by GT's material info. */
+    private static boolean isOf(ItemStack stack, Material material) {
+        MaterialStack info = ChemicalHelper.getMaterialStack(stack);
+        return info != null && info.material() == material;
     }
 
     /** The material's ore block in stone (e.g. {@code gtceu:gold_ore}), or null if it has none. */
