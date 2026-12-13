@@ -5,11 +5,13 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
+import dev.emi.emi.api.EmiApi;
 import dev.emi.emi.api.recipe.EmiPlayerInventory;
 import dev.emi.emi.api.recipe.EmiRecipe;
 import dev.emi.emi.api.recipe.handler.EmiCraftContext;
 import dev.emi.emi.api.recipe.handler.EmiRecipeHandler;
 import dev.emi.emi.api.stack.EmiStack;
+import dev.emi.emi.registry.EmiRecipeFiller;
 import moze_intel.projecte.api.ItemInfo;
 import moze_intel.projecte.api.capabilities.IKnowledgeProvider;
 import moze_intel.projecte.api.capabilities.PECapabilities;
@@ -27,9 +29,11 @@ import net.minecraft.world.item.ItemStack;
  *
  * <p>The cache can lag a change by up to a second.
  *
- * <p>EMI uses the first handler registered for a screen as its inventory source, and only fills recipes through a
- * handler that supports them. This one supports no recipe, so filling still falls through to Crafting Transmutation
- * Tablet's JEI transfer handler (which EMI wraps), exactly as it does without this handler.
+ * <p>EMI uses the first handler registered for a screen as its inventory source and to decide which recipes are
+ * craftable, and fills a recipe through the first handler that supports it. Without this handler EMI coerces a generic
+ * crafting handler for the screen and fills through Crafting Transmutation Tablet's JEI transfer handler (which EMI wraps
+ * as a fallback, in {@code EmiRecipeFiller.extraHandlers}, internal API). This handler supports the same recipes as that
+ * one, judges them craftable against the inventory above, and passes the fill to it, so filling behaves as before.
  */
 final class KnowledgeInventoryHandler implements EmiRecipeHandler<TransmutationContainer> {
     /** Upper bound on a learned resource's count, far above any recipe tree and safe from overflow when EMI sums. */
@@ -88,18 +92,35 @@ final class KnowledgeInventoryHandler implements EmiRecipeHandler<TransmutationC
         if (!stack.isEmpty()) stacks.add(EmiStack.of(stack));
     }
 
+    /**
+     * The recipes Crafting Transmutation Tablet's JEI transfer handler (which EMI wraps) can fill into this screen. EMI
+     * asks the first handler for a screen both which recipes are craftable (the craftables sidebar, the fill button) and
+     * to fill them, so this handler answers craftability itself, against the inventory above, and hands filling to the
+     * tablet's handler.
+     */
     @Override
     public boolean supportsRecipe(EmiRecipe recipe) {
-        return false;
+        return EmiApi.getHandledScreen() instanceof AbstractContainerScreen<?> screen
+                && screen.getMenu() instanceof TransmutationContainer menu
+                && tabletHandler(menu, recipe) != null;
     }
 
     @Override
     public boolean canCraft(EmiRecipe recipe, EmiCraftContext<TransmutationContainer> context) {
-        return false;
+        return context.getInventory().canCraft(recipe);
     }
 
     @Override
     public boolean craft(EmiRecipe recipe, EmiCraftContext<TransmutationContainer> context) {
-        return false;
+        EmiRecipeHandler<TransmutationContainer> handler = tabletHandler(context.getScreenHandler(), recipe);
+        return handler != null && handler.craft(recipe, context);
+    }
+
+    /** The wrapped JEI handler that fills {@code recipe} into {@code menu}, or null. */
+    @SuppressWarnings("unchecked")
+    private static EmiRecipeHandler<TransmutationContainer> tabletHandler(TransmutationContainer menu, EmiRecipe recipe) {
+        EmiRecipeHandler<?> handler = EmiRecipeFiller.extraHandlers.apply(menu, recipe);
+        if (handler == null || !handler.supportsRecipe(recipe)) return null;
+        return (EmiRecipeHandler<TransmutationContainer>) handler;
     }
 }
