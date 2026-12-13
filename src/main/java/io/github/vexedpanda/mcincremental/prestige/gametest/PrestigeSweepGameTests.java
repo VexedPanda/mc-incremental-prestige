@@ -346,8 +346,9 @@ public class PrestigeSweepGameTests {
                             "Chest minecarts, item frames, armor stands and diamond helmets need EMC values");
                     BlockPos pos = surface(helper, startRun(helper));
                     ServerLevel level = level(helper);
-                    // Players placed them, so they held them: they are known.
-                    learn(helper, Items.CHEST_MINECART, Items.ITEM_FRAME, Items.ARMOR_STAND);
+                    // Players placed and filled them, so they held them and what they hold: all known. (Unknown contents
+                    // would stay, keeping their entity: PrestigeSweepContainerGameTests.)
+                    learn(helper, Items.CHEST_MINECART, Items.ITEM_FRAME, Items.ARMOR_STAND, Items.DIAMOND, Items.DIAMOND_HELMET);
                     MinecartChest minecart = new MinecartChest(level, pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5);
                     minecart.setItem(0, new ItemStack(Items.DIAMOND, 2));
                     ItemFrame itemFrame = new ItemFrame(level, pos.east(2), Direction.UP);

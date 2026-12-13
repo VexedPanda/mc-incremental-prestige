@@ -1,8 +1,8 @@
 package io.github.vexedpanda.mcincremental.prestige.gametest;
 
-import static io.github.vexedpanda.mcincremental.prestige.gametest.PrestigeSweepContainerBaselineGameTests.assertCreditedAndLog;
-import static io.github.vexedpanda.mcincremental.prestige.gametest.PrestigeSweepContainerBaselineGameTests.clear;
-import static io.github.vexedpanda.mcincremental.prestige.gametest.PrestigeSweepContainerBaselineGameTests.emc;
+import static io.github.vexedpanda.mcincremental.prestige.gametest.PrestigeSweepContainerGameTests.clear;
+import static io.github.vexedpanda.mcincremental.prestige.gametest.PrestigeSweepContainerGameTests.emc;
+import static io.github.vexedpanda.mcincremental.prestige.gametest.PrestigeSweepGameTests.assertCredited;
 import static io.github.vexedpanda.mcincremental.prestige.gametest.PrestigeSweepGameTests.learn;
 import static io.github.vexedpanda.mcincremental.prestige.gametest.PrestigeSweepGameTests.level;
 import static io.github.vexedpanda.mcincremental.prestige.gametest.PrestigeSweepGameTests.startRun;
@@ -33,14 +33,14 @@ import net.neoforged.neoforge.items.IItemHandler;
 import net.neoforged.neoforge.items.ItemHandlerHelper;
 
 /**
- * Baseline for GregTech blocks holding items ({@link PrestigeSweepContainerBaselineGameTests} for the vanilla cases):
+ * The Prestige sweep of GregTech blocks holding items ({@link PrestigeSweepContainerGameTests} for the vanilla cases):
  * a machine with items in its input slots, and a crate. GT drums hold fluids, not items, so the crate stands in for "a
  * GT block that holds items". Expected values come from plain stacks' ProjectE values.
  */
 @GameTestHolder(McIncrementalPrestige.MODID)
 @PrefixGameTestTemplate(false)
-public class GregTechSweepContainerBaselineGameTests {
-    @GameTest(template = GameTests.EMPTY_TEMPLATE, batch = "sweep_baseline_gt_machine_inputs", timeoutTicks = 1200)
+public class GregTechSweepContainerGameTests {
+    @GameTest(template = GameTests.EMPTY_TEMPLATE, batch = "sweep_container_gt_machine_inputs", timeoutTicks = 1200)
     public static void gtMachineIsCreditedWithItsInputSlots(GameTestHelper helper) {
         GameTests.rebuildEmcMap(helper);
         MinecraftServer server = helper.getLevel().getServer();
@@ -62,14 +62,12 @@ public class GregTechSweepContainerBaselineGameTests {
                             helper.assertTrue(rest.isEmpty(), "The alloy smelter should take " + stack + ", left " + rest);
                         }
                         long smelter = emc(gt("lv_alloy_smelter"));
-                        McIncrementalPrestige.LOGGER.info("SWEEP-BASELINE 7 GT machine: alloy smelter {}, copper {}, tin {}",
-                                smelter, emc(Items.COPPER_INGOT), emc(tin));
                         long expected = smelter + 5 * emc(Items.COPPER_INGOT) + 2 * emc(tin);
                         BigInteger before = WorldEmc.balance(server);
 
                         PrestigeGameTests.runPrestigeAndChoose(helper);
 
-                        assertCreditedAndLog(helper, "7 GT machine inputs", before, expected);
+                        assertCredited(helper, before, expected);
                         helper.assertTrue(level.getBlockState(pos).isAir(), "The alloy smelter should be swept");
                         PrestigeSweepInventoryGameTests.assertNoItemEntities(helper, area);
                     } finally {
@@ -79,7 +77,7 @@ public class GregTechSweepContainerBaselineGameTests {
                 .thenSucceed();
     }
 
-    @GameTest(template = GameTests.EMPTY_TEMPLATE, batch = "sweep_baseline_gt_crate", timeoutTicks = 1200)
+    @GameTest(template = GameTests.EMPTY_TEMPLATE, batch = "sweep_container_gt_crate", timeoutTicks = 1200)
     public static void gtCrateIsCreditedWithItsContents(GameTestHelper helper) {
         GameTests.rebuildEmcMap(helper);
         MinecraftServer server = helper.getLevel().getServer();
@@ -99,13 +97,12 @@ public class GregTechSweepContainerBaselineGameTests {
                             helper.assertTrue(rest.isEmpty(), "The crate should take " + stack + ", left " + rest);
                         }
                         long crate = emc(gt("wood_crate"));
-                        McIncrementalPrestige.LOGGER.info("SWEEP-BASELINE 8 GT crate: wood crate {}", crate);
                         long expected = crate + 3 * emc(Items.DIAMOND) + 40 * emc(Items.IRON_INGOT);
                         BigInteger before = WorldEmc.balance(server);
 
                         PrestigeGameTests.runPrestigeAndChoose(helper);
 
-                        assertCreditedAndLog(helper, "8 GT crate", before, expected);
+                        assertCredited(helper, before, expected);
                         helper.assertTrue(level.getBlockState(pos).isAir(), "The crate should be swept");
                         PrestigeSweepInventoryGameTests.assertNoItemEntities(helper, area);
                     } finally {
