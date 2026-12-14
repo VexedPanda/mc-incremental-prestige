@@ -27,7 +27,7 @@ import net.neoforged.neoforge.event.RegisterCommandsEvent;
  * area's blocks as they are now, by the same rules as a Candidate area's preview ({@link NewOres}, {@link NewBlocks}):
  * <ul>
  * <li><b>ores:</b> every GT ore material whose ore blocks are still in the area and that is new (the Knowledge lacks
- * it and holds a pickaxe that can mine it, or a GT miner);</li>
+ * it, or every end product of its processing, and holds a pickaxe that can mine it, or a GT miner);</li>
  * <li><b>blocks:</b> every block in the area whose item has EMC, the Knowledge lacks it, and a GT machine recipe uses
  * it.</li>
  * </ul>
