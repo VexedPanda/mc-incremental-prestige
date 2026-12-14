@@ -2,7 +2,9 @@ package io.github.vexedpanda.mcincremental.prestige.gametest;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 
+import com.gregtechceu.gtceu.api.registry.GTRegistries;
 import com.gregtechceu.gtceu.common.data.GTOreVeins;
 
 import io.github.vexedpanda.mcincremental.prestige.McIncrementalPrestige;
@@ -10,6 +12,7 @@ import io.github.vexedpanda.mcincremental.prestige.controller.CandidateArea;
 import io.github.vexedpanda.mcincremental.prestige.controller.CandidateAreas;
 import io.github.vexedpanda.mcincremental.prestige.emc.WorldEmc;
 import io.github.vexedpanda.mcincremental.prestige.preview.NewOres;
+import io.github.vexedpanda.mcincremental.prestige.preview.gt.GtOreProducts;
 import io.github.vexedpanda.mcincremental.prestige.run.RunArea;
 import moze_intel.projecte.api.proxy.IEMCProxy;
 import net.minecraft.core.BlockPos;
@@ -135,6 +138,42 @@ public class GregTechCandidateNewOresGameTests {
                     helper.assertTrue(NewOres.of(level).isNew(GOLD), "Gold should be new on every read, wasn't on read " + (i + 1));
                 }
             });
+        }).thenSucceed();
+    }
+
+    /**
+     * An ore whose processing's end products are all known gives nothing new: it isn't new even though neither its raw
+     * ore nor any of its ore blocks was ever held. {@link NewOres} is what both Candidate previews and {@code
+     * /undiscovered} read.
+     */
+    @GameTest(template = GameTests.EMPTY_TEMPLATE, batch = "candidates_new_end_products", timeoutTicks = 600)
+    public static void anOreWhoseEndProductsAreAllKnownIsNotNew(GameTestHelper helper) {
+        GameTests.rebuildEmcMap(helper);
+        helper.startSequence().thenWaitUntil(() -> assertRawGoldValued(helper)).thenExecute(() -> {
+            MinecraftServer server = helper.getLevel().getServer();
+            ServerLevel level = server.overworld();
+            Set<Item> products = GtOreProducts.of(GTRegistries.MATERIALS.get(GOLD));
+            Item goldDust = BuiltInRegistries.ITEM.get(GtTestVeins.gt("gold_dust"));
+            helper.assertTrue(products.contains(goldDust) && products.contains(Items.GOLD_INGOT),
+                    "Gold's end products should include its dust and ingot, got " + products);
+            for (ItemStack drop : goldOreDrops(level, Items.DIAMOND_PICKAXE)) {
+                helper.assertFalse(products.contains(drop.getItem()), "Gold ore's drop " + drop + " isn't an end product");
+            }
+            for (Item product : products) {
+                helper.assertTrue(IEMCProxy.INSTANCE.hasValue(new ItemStack(product)), product + " should have EMC");
+            }
+            List<ItemStack> all = new ArrayList<>(products.stream().map(ItemStack::new).toList());
+            all.add(new ItemStack(Items.DIAMOND_PICKAXE));
+            GameTests.withKnowledge(server, all, () -> {
+                helper.assertFalse(WorldEmc.knows(server, new ItemStack(Items.RAW_GOLD)), "Raw gold should be unknown");
+                helper.assertFalse(NewOres.of(level).isNew(GOLD), "Gold whose end products are all known isn't new");
+            });
+            for (Item missing : products) {
+                List<ItemStack> knowledge = new ArrayList<>(all);
+                knowledge.removeIf(stack -> stack.is(missing));
+                GameTests.withKnowledge(server, knowledge, () -> helper.assertTrue(NewOres.of(level).isNew(GOLD),
+                        "Gold should be new while " + missing + " is undiscovered"));
+            }
         }).thenSucceed();
     }
 

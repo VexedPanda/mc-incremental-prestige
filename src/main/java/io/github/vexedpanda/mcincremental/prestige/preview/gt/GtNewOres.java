@@ -34,8 +34,8 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.neoforged.neoforge.common.ItemAbilities;
 
 /**
- * {@link NewOres} for GT ores: maps a GT material to its stone ore block, what mining that block drops and the
- * pickaxes and miners that harvest it.
+ * {@link NewOres} for GT ores: maps a GT material to its stone ore block, what mining that block drops, the end
+ * products of its processing ({@link GtOreProducts}) and the pickaxes and miners that harvest it.
  */
 public final class GtNewOres {
     private GtNewOres() {}
@@ -90,6 +90,9 @@ public final class GtNewOres {
             Block block = ChemicalHelper.getBlock(prefix, material);
             if (block != null && block != Blocks.AIR && known.contains(block.asItem())) return false;
         }
+        // Nor all its processing's end products: the ore would give nothing new. Never when it has none with EMC.
+        Set<Item> products = GtOreProducts.of(material);
+        if (!products.isEmpty() && known.containsAll(products)) return false;
         // Can harvest it: a pickaxe of its tier, or a miner.
         return miner || pickaxes.stream().anyMatch(pickaxe -> pickaxe.isCorrectToolForDrops(state));
     }
