@@ -7,6 +7,9 @@
     "TransmutationCraftingClearMixin",
     "ServerPlayerMixin"
   ],
+  "client": [
+    "AdvancementWidgetMixin"
+  ],
   "injectors": {
     "defaultRequire": 1
   }
