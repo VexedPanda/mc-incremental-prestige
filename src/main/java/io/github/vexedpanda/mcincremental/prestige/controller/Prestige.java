@@ -7,7 +7,7 @@ import java.util.Optional;
 
 import io.github.vexedpanda.mcincremental.prestige.McIncrementalPrestige;
 import io.github.vexedpanda.mcincremental.prestige.gate.PrestigeAdvancements;
-import io.github.vexedpanda.mcincremental.prestige.discovery.Discovery;
+import io.github.vexedpanda.mcincremental.prestige.learning.Learning;
 import io.github.vexedpanda.mcincremental.prestige.emc.WorldEmc;
 import io.github.vexedpanda.mcincremental.prestige.network.CandidateNetwork;
 import io.github.vexedpanda.mcincremental.prestige.sweep.PrestigeSweep;
@@ -54,7 +54,7 @@ public final class Prestige {
 
     /**
      * The second step of a Prestige: ends the old Run and starts the next in Candidate area {@code number} (from 1) for
-     * everyone. First a {@linkplain Discovery#scan Discovery scan}, catching what was made or picked up since the last
+     * everyone. First a {@linkplain Learning#scan Learning scan}, catching what was made or picked up since the last
      * periodic scan; then the Prestige sweep of the old Run area, into one credit to the world's EMC balance. It takes
      * only what the world's Knowledge holds; unknown things are left where they are. Players keep their inventory (main,
      * armour, offhand, crafting grid, cursor and any open menu) and their ender chest, uncredited, container items such
@@ -87,13 +87,13 @@ public final class Prestige {
     }
 
     /**
-     * After a Discovery scan, sweeps the old Run area and credits it (owner decisions: inventories are kept, superseding
+     * After a Learning scan, sweeps the old Run area and credits it (owner decisions: inventories are kept, superseding
      * #57's conversion; ender chests are kept like inventories, superseding #30's ender chest conversion). Runs before
      * the next Run starts, which replaces the current Run area and its snapshot.
      */
     private static void sweepOldRun(MinecraftServer server) {
         long start = System.nanoTime();
-        Discovery.scan(server);
+        Learning.scan(server);
         EmcCredit credit = PrestigeSweep.sweep(server);
         credit.creditTo(server);
         McIncrementalPrestige.LOGGER.info("Prestige: scan and sweep credited {} in {} ms", credit,

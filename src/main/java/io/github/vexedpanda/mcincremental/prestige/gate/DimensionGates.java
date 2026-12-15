@@ -203,7 +203,7 @@ public final class DimensionGates {
 
     /**
      * Pins the gate state (tests) until the returned pin is closed: meanwhile Knowledge growing latches and opens
-     * nothing, so a test that discovers Obsidian and Flint and Steel can't open the Nether's gate under a Prestige that
+     * nothing, so a test that learns Obsidian and Flint and Steel can't open the Nether's gate under a Prestige that
      * expects it closed. Use it in try-with-resources for one step, or keep it across ticks and close it when the test
      * ends. Pins nest; closing one twice releases it once.
      */

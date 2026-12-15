@@ -55,7 +55,7 @@ import net.neoforged.neoforge.fluids.crafting.SizedFluidIngredient;
 
 /**
  * Feeds GregTech machine recipes into ProjectE's EMC mapper, so each output is valued from the cost of its inputs the
- * way ProjectE values crafting recipes (VexedPanda/Mc-incremental#52). ProjectE discovers this class by its
+ * way ProjectE values crafting recipes (VexedPanda/Mc-incremental#52). ProjectE learns this class by its
  * annotation (and loads it only when GregTech is installed); nothing else references it.
  *
  * <p>Every GT recipe is mapped, recycling and decomposition included (VexedPanda/Mc-incremental#58):

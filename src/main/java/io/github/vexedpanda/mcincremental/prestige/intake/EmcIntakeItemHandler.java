@@ -1,6 +1,6 @@
 package io.github.vexedpanda.mcincremental.prestige.intake;
 
-import io.github.vexedpanda.mcincremental.prestige.discovery.Discovery;
+import io.github.vexedpanda.mcincremental.prestige.learning.Learning;
 import io.github.vexedpanda.mcincremental.prestige.emc.ItemEmc;
 import io.github.vexedpanda.mcincremental.prestige.emc.WorldEmc;
 import moze_intel.projecte.api.proxy.IEMCProxy;
@@ -38,7 +38,7 @@ final class EmcIntakeItemHandler implements IItemHandler {
         if (server == null || stack.isEmpty() || !isItemValid(slot, stack)) return stack;
         if (!simulate) {
             WorldEmc.addEmc(server, ItemEmc.stackValue(stack));
-            Discovery.discover(server, stack);
+            Learning.learn(server, stack);
         }
         return ItemStack.EMPTY;
     }

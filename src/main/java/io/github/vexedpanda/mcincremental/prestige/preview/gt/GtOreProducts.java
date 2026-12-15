@@ -19,7 +19,7 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 
 /**
- * The end products of a GT ore's processing, which make an ore discovered for the new-ore rule ({@code
+ * The end products of a GT ore's processing, which make an ore learned for the new-ore rule ({@code
  * docs/candidate-areas.md}): every final output of GT's own ore processing page ({@code GTOreByProduct}, the outputs
  * that page doesn't feed into a further step), i.e. everything but the raw ore and the intermediates (crushed,
  * purified, refined, impure and pure dust):

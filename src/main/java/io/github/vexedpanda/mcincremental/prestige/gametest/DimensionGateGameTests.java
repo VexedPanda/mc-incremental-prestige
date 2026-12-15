@@ -144,7 +144,7 @@ public class DimensionGateGameTests {
                 WorldEmc.learn(server, new ItemStack(Items.OBSIDIAN));
                 DimensionGates.check(server);
                 helper.assertTrue(count(messages, DimensionGates.NETHER, OPENED) == 1,
-                        "Discovering them again should not announce the opening again, got " + messages);
+                        "Learning them again should not announce the opening again, got " + messages);
             } finally {
                 player.discard();
             }

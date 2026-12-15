@@ -1,6 +1,6 @@
 package io.github.vexedpanda.mcincremental.prestige.intake;
 
-import io.github.vexedpanda.mcincremental.prestige.discovery.Discovery;
+import io.github.vexedpanda.mcincremental.prestige.learning.Learning;
 import io.github.vexedpanda.mcincremental.prestige.emc.FluidEmc;
 import io.github.vexedpanda.mcincremental.prestige.emc.WorldEmc;
 import net.minecraft.server.MinecraftServer;
@@ -47,7 +47,7 @@ final class EmcIntakeFluidHandler implements IFluidHandler {
         if (server == null || !isFluidValid(0, resource)) return 0;
         if (action.execute()) {
             WorldEmc.addFluidEmc(server, resource.getFluid(), resource.getAmount());
-            Discovery.discoverFluid(server, resource.getFluid());
+            Learning.learnFluid(server, resource.getFluid());
         }
         return resource.getAmount();
     }

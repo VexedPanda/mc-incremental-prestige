@@ -36,9 +36,9 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
- * "New" marks on Candidate area previews and the bias towards undiscovered resources (VexedPanda/Mc-incremental#79):
+ * "New" marks on Candidate area previews and the bias towards unlearned resources (VexedPanda/Mc-incremental#79):
  * an ore is new when the world's Knowledge lacks it and the world can harvest it, and at most one candidate of a
- * dimension offers nothing new unless nothing harvestable is left to discover. Every test sets the world's Knowledge
+ * dimension offers nothing new unless nothing harvestable is left to learn. Every test sets the world's Knowledge
  * and places GT veins in the areas a seeded re-roll will try ({@link CandidateAreaGameTests#predictReRoll}).
  * Knowledge only holds items with EMC, so each test waits for ProjectE's EMC map first.
  */
@@ -93,18 +93,18 @@ public class GregTechCandidateNewOresGameTests {
                     candidate = CandidateAreas.offered(server).get(0);
                     helper.assertTrue(candidate.area().equals(first), "Candidate 1 should be " + first + ", got " + candidate.area());
                     helper.assertTrue(candidate.preview().newOres().equals(List.of(GOLD)),
-                            "Gold the world can harvest and hasn't discovered is new, got " + candidate.preview().newOres());
+                            "Gold the world can harvest and hasn't learned is new, got " + candidate.preview().newOres());
                     Component line = CandidateAreaGameTests.candidateLine(messages, 1);
                     helper.assertTrue(line != null && marksNew(line, GOLD), "Candidate 1's chat line should mark gold new, got " + line);
 
-                    // Once what mining gold ore gives is discovered, it isn't new any more.
+                    // Once what mining gold ore gives is learned, it isn't new any more.
                     List<ItemStack> knowledge = new ArrayList<>(goldOreDrops(level, enough));
                     knowledge.add(new ItemStack(enough));
                     GameTests.withKnowledge(server, knowledge, () -> CandidateAreaGameTests.reRoll(helper, seed));
                     candidate = CandidateAreas.offered(server).get(0);
                     helper.assertTrue(candidate.area().equals(first), "Candidate 1 should be " + first + ", got " + candidate.area());
                     helper.assertTrue(candidate.preview().newOres().isEmpty(),
-                            "Gold the world has discovered isn't new, got " + candidate.preview().newOres());
+                            "Gold the world has learned isn't new, got " + candidate.preview().newOres());
                 } finally {
                     unplace.run();
                     player.discard();
@@ -115,10 +115,10 @@ public class GregTechCandidateNewOresGameTests {
 
     /**
      * GT's ore loot also rolls 0 or 1 dust of the stone type; a known stone dust must not make the ore read as
-     * discovered, or the ore would vanish from {@code /undiscovered} and Candidate previews on every other read.
+     * learned, or the ore would vanish from {@code /unlearned} and Candidate previews on every other read.
      */
     @GameTest(template = GameTests.EMPTY_TEMPLATE, batch = "candidates_new_stone_dust", timeoutTicks = 600)
-    public static void aKnownStoneDustNeverMakesAnOreDiscovered(GameTestHelper helper) {
+    public static void aKnownStoneDustNeverMakesAnOreLearned(GameTestHelper helper) {
         GameTests.rebuildEmcMap(helper);
         helper.startSequence().thenWaitUntil(() -> assertRawGoldValued(helper)).thenExecute(() -> {
             MinecraftServer server = helper.getLevel().getServer();
@@ -144,7 +144,7 @@ public class GregTechCandidateNewOresGameTests {
     /**
      * An ore whose processing's end products are all known gives nothing new: it isn't new even though neither its raw
      * ore nor any of its ore blocks was ever held. {@link NewOres} is what both Candidate previews and {@code
-     * /undiscovered} read.
+     * /unlearned} read.
      */
     @GameTest(template = GameTests.EMPTY_TEMPLATE, batch = "candidates_new_end_products", timeoutTicks = 600)
     public static void anOreWhoseEndProductsAreAllKnownIsNotNew(GameTestHelper helper) {
@@ -172,7 +172,7 @@ public class GregTechCandidateNewOresGameTests {
                 List<ItemStack> knowledge = new ArrayList<>(all);
                 knowledge.removeIf(stack -> stack.is(missing));
                 GameTests.withKnowledge(server, knowledge, () -> helper.assertTrue(NewOres.of(level).isNew(GOLD),
-                        "Gold should be new while " + missing + " is undiscovered"));
+                        "Gold should be new while " + missing + " is unlearned"));
             }
         }).thenSucceed();
     }
@@ -186,7 +186,7 @@ public class GregTechCandidateNewOresGameTests {
             PrestigeGameTests.withWorldRestored(helper, () -> {
                 PrestigeGameTests.runPrestigeCommand(helper);
                 long seed = 7902;
-                // The first 3 areas offer nothing new; the next 2 the re-roll tries each have an undiscovered gold vein.
+                // The first 3 areas offer nothing new; the next 2 the re-roll tries each have an unlearned gold vein.
                 List<RunArea> tried = CandidateAreaGameTests.predictReRoll(server, seed, CandidateAreas.COUNT + 2);
                 Runnable unplaceA = GtTestVeins.place(helper, level, tried.get(3).centre(), GTOreVeins.MAGNETITE_VEIN, "gold");
                 Runnable unplaceB = GtTestVeins.place(helper, level, tried.get(4).centre(), GTOreVeins.MAGNETITE_VEIN, "gold");
@@ -217,7 +217,7 @@ public class GregTechCandidateNewOresGameTests {
             PrestigeGameTests.withWorldRestored(helper, () -> {
                 PrestigeGameTests.runPrestigeCommand(helper);
                 long seed = 7903;
-                // Undiscovered gold can be harvested, but no area tried has any ore.
+                // Unlearned gold can be harvested, but no area tried has any ore.
                 List<RunArea> bound = CandidateAreaGameTests.predictReRoll(server, seed,
                         CandidateAreas.COUNT + CandidateAreas.MAX_EXTRA_AREAS);
                 GameTests.withKnowledge(server, List.of(new ItemStack(Items.IRON_PICKAXE)),
@@ -232,7 +232,7 @@ public class GregTechCandidateNewOresGameTests {
     }
 
     @GameTest(template = GameTests.EMPTY_TEMPLATE, batch = "candidates_new_waived", timeoutTicks = 800)
-    public static void theRuleIsWaivedWhenEverythingIsDiscovered(GameTestHelper helper) {
+    public static void theRuleIsWaivedWhenEverythingIsLearned(GameTestHelper helper) {
         GameTests.rebuildEmcMap(helper);
         helper.startSequence().thenWaitUntil(() -> assertRawGoldValued(helper)).thenExecute(() -> {
             MinecraftServer server = helper.getLevel().getServer();
@@ -242,7 +242,7 @@ public class GregTechCandidateNewOresGameTests {
                 long seed = 7904;
                 List<RunArea> predicted = CandidateAreaGameTests.predictReRoll(server, seed);
                 Runnable unplace = GtTestVeins.place(helper, level, predicted.get(0).centre(), GTOreVeins.MAGNETITE_VEIN, "gold");
-                // Everything with EMC is discovered, including every pickaxe.
+                // Everything with EMC is learned, including every pickaxe.
                 List<ItemStack> everything = new ArrayList<>();
                 for (Item item : BuiltInRegistries.ITEM) {
                     ItemStack stack = new ItemStack(item);
@@ -250,15 +250,15 @@ public class GregTechCandidateNewOresGameTests {
                 }
                 for (ItemStack drop : goldOreDrops(level, Items.DIAMOND_PICKAXE)) {
                     helper.assertTrue(everything.stream().anyMatch(s -> s.is(drop.getItem())),
-                            "Gold ore's drop " + drop + " should have EMC, so the world can discover it");
+                            "Gold ore's drop " + drop + " should have EMC, so the world can learn it");
                 }
                 try {
                     GameTests.withKnowledge(server, everything, () -> CandidateAreaGameTests.reRoll(helper, seed));
                     List<CandidateArea> offered = CandidateAreas.offered(server);
                     helper.assertTrue(offered.stream().map(CandidateArea::area).toList().equals(predicted),
-                            "With nothing left to discover the re-roll should offer the first areas " + predicted + ", got " + offered);
+                            "With nothing left to learn the re-roll should offer the first areas " + predicted + ", got " + offered);
                     helper.assertTrue(offered.stream().allMatch(c -> c.preview().newOres().isEmpty()),
-                            "Nothing is new once everything is discovered, got " + offered);
+                            "Nothing is new once everything is learned, got " + offered);
                 } finally {
                     unplace.run();
                 }

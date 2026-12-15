@@ -323,7 +323,7 @@ public class NetherRunGameTests {
     }
 
     @GameTest(template = GameTests.EMPTY_TEMPLATE, batch = "nether_fortress", timeoutTicks = 2400)
-    public static void whileBlazePowderIsUndiscoveredANetherCandidateHoldsAFortress(GameTestHelper helper) {
+    public static void whileBlazePowderIsUnlearnedANetherCandidateHoldsAFortress(GameTestHelper helper) {
         MinecraftServer server = helper.getLevel().getServer();
         List<Runnable> undo = new ArrayList<>();
         int[] located = {0};
@@ -334,9 +334,9 @@ public class NetherRunGameTests {
 
                 List<CandidateArea> nether = CandidateAreas.offeredByDimension(server).get(Level.NETHER);
                 helper.assertTrue(nether != null && nether.size() == 3, "The Nether should offer 3 candidates, got " + nether);
-                helper.assertTrue(located[0] > 0, "With Blaze Powder undiscovered, a fortress should be sought");
+                helper.assertTrue(located[0] > 0, "With Blaze Powder unlearned, a fortress should be sought");
                 helper.assertTrue(nether.stream().anyMatch(c -> c.preview().structures().contains(FORTRESS)),
-                        "With Blaze Powder undiscovered, a Nether candidate should hold a fortress, got "
+                        "With Blaze Powder unlearned, a Nether candidate should hold a fortress, got "
                                 + nether.stream().map(c -> c.area().centre() + " " + c.preview().structures()).toList());
 
                 located[0] = 0;

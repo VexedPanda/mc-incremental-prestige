@@ -206,7 +206,7 @@ public class PrestigeSweepInventoryGameTests {
                         helper.assertTrue(diamonds.is(Items.DIAMOND) && diamonds.getCount() == 3
                                 && iron.is(Items.IRON_INGOT) && iron.getCount() == 10,
                                 "The known items should stay in the ender chest, found " + diamonds + " and " + iron);
-                        helper.assertFalse(WorldEmc.knows(server, emerald), "The emeralds should not be discovered");
+                        helper.assertFalse(WorldEmc.knows(server, emerald), "The emeralds should not be learned");
                         assertCredited(helper, before, 0);
                     } finally {
                         player.discard();

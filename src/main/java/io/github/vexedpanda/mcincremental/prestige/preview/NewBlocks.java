@@ -12,8 +12,8 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.item.ItemStack;
 
 /**
- * Which natural blocks of a Candidate area are undiscovered, read from the world's Knowledge when the candidates are
- * offered: a block of the preview's {@code blocks} is undiscovered when its item has EMC, the world's Knowledge lacks
+ * Which natural blocks of a Candidate area are unlearned, read from the world's Knowledge when the candidates are
+ * offered: a block of the preview's {@code blocks} is unlearned when its item has EMC, the world's Knowledge lacks
  * it, and its own item (not its drop) is a direct input of a GregTech machine recipe, recycling aside
  * ({@link GtRecipeInputs}; VexedPanda/Mc-incremental#128). So blocks no recipe uses (GT surface rock, leaves, tuff)
  * are never listed: they could never become useful. GregTech is always in the Pack, so there is no rule without it.
@@ -22,7 +22,7 @@ import net.minecraft.world.item.ItemStack;
 public final class NewBlocks {
     private NewBlocks() {}
 
-    /** {@code preview} with its undiscovered blocks marked, as the world's Knowledge stands now. */
+    /** {@code preview} with its unlearned blocks marked, as the world's Knowledge stands now. */
     public static CandidatePreview mark(MinecraftServer server, CandidatePreview preview) {
         TreeSet<ResourceLocation> found = new TreeSet<>();
         for (ResourceLocation id : preview.blocks()) {

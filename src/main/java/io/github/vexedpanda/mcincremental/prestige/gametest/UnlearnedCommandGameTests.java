@@ -7,7 +7,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import io.github.vexedpanda.mcincremental.prestige.McIncrementalPrestige;
-import io.github.vexedpanda.mcincremental.prestige.controller.UndiscoveredCommand;
+import io.github.vexedpanda.mcincremental.prestige.controller.UnlearnedCommand;
 import io.github.vexedpanda.mcincremental.prestige.run.RunArea;
 import io.github.vexedpanda.mcincremental.prestige.run.RunAreas;
 import net.minecraft.core.BlockPos;
@@ -28,14 +28,14 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
- * {@code /undiscovered} lists the current Run area's undiscovered blocks and ores, by the Candidate preview's rules, for
+ * {@code /unlearned} lists the current Run area's unlearned blocks and ores, by the Candidate preview's rules, for
  * any player.
  */
 @GameTestHolder(McIncrementalPrestige.MODID)
 @PrefixGameTestTemplate(false)
-public class UndiscoveredCommandGameTests {
-    @GameTest(template = GameTests.EMPTY_TEMPLATE, batch = "undiscovered_command", timeoutTicks = 400)
-    public static void anyPlayerCanListTheRunAreasUndiscoveredBlocks(GameTestHelper helper) {
+public class UnlearnedCommandGameTests {
+    @GameTest(template = GameTests.EMPTY_TEMPLATE, batch = "unlearned_command", timeoutTicks = 400)
+    public static void anyPlayerCanListTheRunAreasUnlearnedBlocks(GameTestHelper helper) {
         GameTests.rebuildEmcMap(helper);
         MinecraftServer server = helper.getLevel().getServer();
         helper.startSequence()
@@ -54,22 +54,22 @@ public class UndiscoveredCommandGameTests {
                     ServerPlayer player = GameTests.joinedRecordingPlayer(helper, "curious", messages);
                     try {
                         GameTests.withKnowledge(server, List.of(new ItemStack(Items.OBSIDIAN)), () -> {
-                            UndiscoveredCommand.Undiscovered found = UndiscoveredCommand.find(server).orElseThrow();
+                            UnlearnedCommand.Unlearned found = UnlearnedCommand.find(server).orElseThrow();
                             helper.assertTrue(found.blocks().contains(id(Items.CLAY)),
-                                    "Clay should be undiscovered in the Run area, got " + found.blocks());
+                                    "Clay should be unlearned in the Run area, got " + found.blocks());
                             helper.assertFalse(found.blocks().contains(id(Items.OBSIDIAN)),
-                                    "Known obsidian isn't undiscovered, got " + found.blocks());
+                                    "Known obsidian isn't unlearned, got " + found.blocks());
                             helper.assertFalse(found.blocks().contains(id(Items.DIRT)),
-                                    "Known dirt isn't undiscovered, got " + found.blocks());
+                                    "Known dirt isn't unlearned, got " + found.blocks());
                             helper.assertFalse(found.blocks().contains(id(Items.BEDROCK)),
-                                    "Bedrock has no EMC, so it isn't undiscovered, got " + found.blocks());
+                                    "Bedrock has no EMC, so it isn't unlearned, got " + found.blocks());
                             helper.assertTrue(found.ores().isEmpty(), "No pickaxe known, so no ore is new, got " + found.ores());
 
                             // A non-operator player can run it.
                             int result = run(server, player.createCommandSourceStack().withPermission(0));
                             helper.assertTrue(result == found.count(), "The command should return the count, got " + result);
                         });
-                        Component blocks = withKey(messages, UndiscoveredCommand.BLOCKS_KEY);
+                        Component blocks = withKey(messages, UnlearnedCommand.BLOCKS_KEY);
                         String clayName = new ItemStack(Items.CLAY).getHoverName().getString();
                         helper.assertTrue(blocks != null && blocks.getString().contains(clayName),
                                 "The reply should list " + clayName + ", got " + messages);
@@ -82,13 +82,13 @@ public class UndiscoveredCommandGameTests {
                 .thenSucceed();
     }
 
-    @GameTest(template = GameTests.EMPTY_TEMPLATE, batch = "undiscovered_command_no_run")
+    @GameTest(template = GameTests.EMPTY_TEMPLATE, batch = "unlearned_command_no_run")
     public static void beforeTheFirstRunThereIsNothingToList(GameTestHelper helper) {
         MinecraftServer server = helper.getLevel().getServer();
         List<RunArea> visited = RunAreas.visited(server);
         RunAreas.replaceVisited(server, List.of());
         try {
-            helper.assertTrue(UndiscoveredCommand.find(server).isEmpty(), "No Run, so no Run area to read");
+            helper.assertTrue(UnlearnedCommand.find(server).isEmpty(), "No Run, so no Run area to read");
             int result = run(server, server.createCommandSourceStack());
             helper.assertTrue(result == 0, "The command should fail with no Run, got " + result);
         } finally {
@@ -97,10 +97,10 @@ public class UndiscoveredCommandGameTests {
         helper.succeed();
     }
 
-    /** Runs {@code /undiscovered} as {@code source}: its result, 0 on failure. */
+    /** Runs {@code /unlearned} as {@code source}: its result, 0 on failure. */
     private static int run(MinecraftServer server, net.minecraft.commands.CommandSourceStack source) {
         try {
-            return server.getCommands().getDispatcher().execute("undiscovered", source);
+            return server.getCommands().getDispatcher().execute("unlearned", source);
         } catch (com.mojang.brigadier.exceptions.CommandSyntaxException e) {
             throw new IllegalStateException(e);
         }

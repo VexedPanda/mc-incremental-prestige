@@ -1,4 +1,4 @@
-package io.github.vexedpanda.mcincremental.prestige.discovery;
+package io.github.vexedpanda.mcincremental.prestige.learning;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -40,50 +40,50 @@ import net.neoforged.neoforge.fluids.capability.IFluidHandler;
 import net.neoforged.neoforge.items.IItemHandler;
 
 /**
- * Discovery (pack ADR-0009, mod {@code docs/discovery.md}): a resource with EMC enters the world's Knowledge as soon as
+ * Learning (pack ADR-0009, mod {@code docs/learning.md}): a resource with EMC enters the world's Knowledge as soon as
  * anything in the world produces it or a player holds it, and every player is told. Resources with no EMC (water) are
- * never discovered. A fluid and its bucket are discovered together, either way round. Triggered by items entering a player's inventory (pickup, crafting, smelting, trading), the EMC
+ * never learned. A fluid and its bucket are learned together, either way round. Triggered by items entering a player's inventory (pickup, crafting, smelting, trading), the EMC
  * intake, and a {@linkplain #scan periodic scan} of the current Run area, which a Prestige also runs just before its
- * sweep. The Prestige sweep itself discovers nothing: it takes only what is already known. Server thread only.
+ * sweep. The Prestige sweep itself learns nothing: it takes only what is already known. Server thread only.
  */
 @EventBusSubscriber(modid = McIncrementalPrestige.MODID)
-public final class Discovery {
+public final class Learning {
     /** How often the Run area and every player's inventory are scanned: every 30 s. */
     public static final int SCAN_INTERVAL_TICKS = 30 * 20;
-    public static final String DISCOVERED_KEY = "mcincremental_prestige.discovery.discovered";
+    public static final String LEARNED_KEY = "mcincremental_prestige.learning.learned";
 
-    private Discovery() {}
+    private Learning() {}
 
     /**
-     * Discovers an item if it has EMC and the world doesn't know it yet; a known bucket of a fluid also discovers that
-     * fluid (even when the bucket was already known, so worlds that learned it before this rule catch up).
-     * @return whether the item was newly discovered
+     * Learns an item if it has EMC and the world doesn't know it yet; a known bucket of a fluid also makes that
+     * fluid learned (even when the bucket was already known, so worlds that learned it before this rule catch up).
+     * @return whether the item was newly learned
      */
-    public static boolean discover(MinecraftServer server, ItemStack stack) {
-        boolean discovered = learnItem(server, stack);
+    public static boolean learn(MinecraftServer server, ItemStack stack) {
+        boolean learned = addToKnowledge(server, stack);
         Fluid fluid = bucketFluid(stack);
-        if (fluid != Fluids.EMPTY && WorldEmc.knows(server, stack)) learnFluid(server, fluid);
-        return discovered;
+        if (fluid != Fluids.EMPTY && WorldEmc.knows(server, stack)) addFluidToKnowledge(server, fluid);
+        return learned;
     }
 
     /**
-     * Discovers a fluid (its source) if it has EMC and the world doesn't know it yet; a known fluid also discovers its
-     * bucket (even when the fluid was already known, so worlds that learned it before this rule catch up).
-     * @return whether the fluid was newly discovered
+     * Learns a fluid (its source) if it has EMC and the world doesn't know it yet; a known fluid also makes its
+     * bucket learned (even when the fluid was already known, so worlds that learned it before this rule catch up).
+     * @return whether the fluid was newly learned
      */
-    public static boolean discoverFluid(MinecraftServer server, Fluid fluid) {
-        boolean discovered = learnFluid(server, fluid);
-        if (WorldEmc.knowsFluid(server, fluid)) learnItem(server, new ItemStack(FluidEmc.source(fluid).getBucket()));
-        return discovered;
+    public static boolean learnFluid(MinecraftServer server, Fluid fluid) {
+        boolean learned = addFluidToKnowledge(server, fluid);
+        if (WorldEmc.knowsFluid(server, fluid)) addToKnowledge(server, new ItemStack(FluidEmc.source(fluid).getBucket()));
+        return learned;
     }
 
-    private static boolean learnItem(MinecraftServer server, ItemStack stack) {
+    private static boolean addToKnowledge(MinecraftServer server, ItemStack stack) {
         if (stack.isEmpty() || !IEMCProxy.INSTANCE.hasValue(stack) || !WorldEmc.learn(server, stack)) return false;
         announce(server, stack.getHoverName());
         return true;
     }
 
-    private static boolean learnFluid(MinecraftServer server, Fluid fluid) {
+    private static boolean addFluidToKnowledge(MinecraftServer server, Fluid fluid) {
         if (!FluidEmc.hasValue(fluid) || !WorldEmc.learnFluid(server, fluid)) return false;
         announce(server, FluidEmc.source(fluid).getFluidType().getDescription());
         return true;
@@ -94,19 +94,19 @@ public final class Discovery {
         return stack.getItem() instanceof BucketItem bucket ? bucket.content : Fluids.EMPTY;
     }
 
-    /** Discovers every item and fluid given (an {@code EmcCredit} being credited). */
-    public static void discoverAll(MinecraftServer server, Iterable<ItemStack> items, Iterable<Fluid> fluids) {
-        for (ItemStack stack : items) discover(server, stack);
-        for (Fluid fluid : fluids) discoverFluid(server, fluid);
+    /** Learns every item and fluid given (an {@code EmcCredit} being credited). */
+    public static void learnAll(MinecraftServer server, Iterable<ItemStack> items, Iterable<Fluid> fluids) {
+        for (ItemStack stack : items) learn(server, stack);
+        for (Fluid fluid : fluids) learnFluid(server, fluid);
     }
 
     /**
-     * The periodic scan: discovers what every online player holds, and the contents of every item and fluid handler of
+     * The periodic scan: learns what every online player holds, and the contents of every item and fluid handler of
      * the block entities in the current Run area's loaded chunks, in its Run dimension. Bounded: only the Run area's own chunks (no sweep
      * margin), only those already loaded (none is loaded or generated), and only reads (nothing is extracted).
      */
     public static void scan(MinecraftServer server) {
-        for (ServerPlayer player : players(server)) discoverAll(server, player.getInventory());
+        for (ServerPlayer player : players(server)) learnAll(server, player.getInventory());
         Optional<RunArea> current = RunAreas.current(server);
         if (current.isEmpty()) return;
         RunArea area = current.get();
@@ -127,12 +127,12 @@ public final class Discovery {
         if (blockEntity instanceof EmcBarrelBlockEntity || blockEntity instanceof EmcIntakeBlockEntity) return;
         if (blockEntity instanceof RandomizableContainerBlockEntity loot && loot.getLootTable() != null) return;
         for (IItemHandler items : handlers(level, blockEntity, Capabilities.ItemHandler.BLOCK)) {
-            for (int slot = 0; slot < items.getSlots(); slot++) discover(server, items.getStackInSlot(slot));
+            for (int slot = 0; slot < items.getSlots(); slot++) learn(server, items.getStackInSlot(slot));
         }
         for (IFluidHandler tanks : handlers(level, blockEntity, Capabilities.FluidHandler.BLOCK)) {
             for (int tank = 0; tank < tanks.getTanks(); tank++) {
                 FluidStack fluid = tanks.getFluidInTank(tank);
-                if (!fluid.isEmpty()) discoverFluid(server, fluid.getFluid());
+                if (!fluid.isEmpty()) learnFluid(server, fluid.getFluid());
             }
         }
     }
@@ -150,13 +150,13 @@ public final class Discovery {
         return found;
     }
 
-    private static void discoverAll(MinecraftServer server, Container container) {
-        for (int slot = 0; slot < container.getContainerSize(); slot++) discover(server, container.getItem(slot));
+    private static void learnAll(MinecraftServer server, Container container) {
+        for (int slot = 0; slot < container.getContainerSize(); slot++) learn(server, container.getItem(slot));
     }
 
     private static void announce(MinecraftServer server, Component name) {
-        Component message = Component.translatable(DISCOVERED_KEY, name);
-        McIncrementalPrestige.LOGGER.info("Discovered {}", name.getString());
+        Component message = Component.translatable(LEARNED_KEY, name);
+        McIncrementalPrestige.LOGGER.info("Learned {}", name.getString());
         for (ServerPlayer player : players(server)) player.sendSystemMessage(message);
     }
 
@@ -175,22 +175,22 @@ public final class Discovery {
 
     @SubscribeEvent
     static void onPickup(ItemEntityPickupEvent.Post event) {
-        if (event.getPlayer() instanceof ServerPlayer player) discover(player.getServer(), event.getOriginalStack());
+        if (event.getPlayer() instanceof ServerPlayer player) learn(player.getServer(), event.getOriginalStack());
     }
 
     @SubscribeEvent
     static void onCraft(PlayerEvent.ItemCraftedEvent event) {
-        if (event.getEntity() instanceof ServerPlayer player) discover(player.getServer(), event.getCrafting());
+        if (event.getEntity() instanceof ServerPlayer player) learn(player.getServer(), event.getCrafting());
     }
 
     @SubscribeEvent
     static void onSmelt(PlayerEvent.ItemSmeltedEvent event) {
-        if (event.getEntity() instanceof ServerPlayer player) discover(player.getServer(), event.getSmelting());
+        if (event.getEntity() instanceof ServerPlayer player) learn(player.getServer(), event.getSmelting());
     }
 
     @SubscribeEvent
     static void onTrade(TradeWithVillagerEvent event) {
-        if (event.getEntity() instanceof ServerPlayer player) discover(player.getServer(), event.getMerchantOffer().getResult());
+        if (event.getEntity() instanceof ServerPlayer player) learn(player.getServer(), event.getMerchantOffer().getResult());
     }
 
     @SubscribeEvent

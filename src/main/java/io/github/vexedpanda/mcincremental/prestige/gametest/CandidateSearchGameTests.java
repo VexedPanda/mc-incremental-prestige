@@ -148,7 +148,7 @@ public class CandidateSearchGameTests {
                 .thenWaitUntil(within(helper, () -> GameTests.assertEmcMapBuilt(helper)))
                 .thenExecute(() -> {
                     restore[0] = PrestigeGameTests.saveWorld(helper);
-                    // Clay (undiscovered) in the first area, the rest nothing new: the bias keeps candidate 2 (the
+                    // Clay (unlearned) in the first area, the rest nothing new: the bias keeps candidate 2 (the
                     // first offering nothing new) and replaces candidate 3.
                     restore[1] = GameTests.replaceKnowledge(server, List.of(new ItemStack(Items.DIRT), new ItemStack(Items.GRASS_BLOCK)));
                     restore[2] = placeClayInFirstArea(server, 80);
@@ -167,7 +167,7 @@ public class CandidateSearchGameTests {
     }
 
     /**
-     * Puts clay (undiscovered with only the test world's terrain known) underground in the centre chunk of the first
+     * Puts clay (unlearned with only the test world's terrain known) underground in the centre chunk of the first
      * Overworld area a Prestige with this seed picks, then seeds the overworld's random so the next Prestige does.
      * @return what removes the clay
      */
@@ -205,7 +205,7 @@ public class CandidateSearchGameTests {
                 .thenExecute(() -> {
                     restore[0] = PrestigeGameTests.saveWorld(helper);
                     NetherRunGameTests.openNether(server);
-                    // Only the test world's terrain known, and clay (undiscovered) in the Overworld's first area: the
+                    // Only the test world's terrain known, and clay (unlearned) in the Overworld's first area: the
                     // bias towards something new applies, and would replace candidates 2 and 3 (nothing new) by up to
                     // 6 more areas.
                     restore[1] = GameTests.replaceKnowledge(server, List.of(new ItemStack(Items.DIRT), new ItemStack(Items.GRASS_BLOCK)));
@@ -257,7 +257,7 @@ public class CandidateSearchGameTests {
                 .thenWaitUntil(within(helper, () -> GameTests.assertEmcMapBuilt(helper)))
                 .thenExecute(() -> {
                     restore[0] = PrestigeGameTests.saveWorld(helper);
-                    // Only the test world's terrain known, clay (undiscovered) in the first area and in the bias's first
+                    // Only the test world's terrain known, clay (unlearned) in the first area and in the bias's first
                     // replacement: candidate 3 (a second one offering nothing new) breaks the something-new rule until
                     // it is replaced by the 4th area tried.
                     restore[1] = GameTests.replaceKnowledge(server, List.of(new ItemStack(Items.DIRT), new ItemStack(Items.GRASS_BLOCK)));

@@ -301,7 +301,7 @@ public class PrestigeSweepGameTests {
 
                     helper.assertTrue(dropped.isRemoved(), "The dropped diamonds should be swept");
                     helper.assertFalse(laid.isRemoved(), "An item nobody held (a laid egg) should be left alone");
-                    helper.assertFalse(WorldEmc.knows(server, new ItemStack(Items.EGG)), "The egg should not be discovered");
+                    helper.assertFalse(WorldEmc.knows(server, new ItemStack(Items.EGG)), "The egg should not be learned");
                     // ProjectE's default value for a diamond: 8192.
                     assertCredited(helper, before, 3 * 8192);
                 }))
@@ -434,7 +434,7 @@ public class PrestigeSweepGameTests {
                     ServerLevel level = level(helper);
                     BlockPos middle = surface(helper, area);
                     BlockPos knownBlock = middle, unknownBlock = middle.east(2), unknownLava = middle.east(4);
-                    // The chests are in the sweep margin, past the Run area the Prestige's Discovery scan reads, so
+                    // The chests are in the sweep margin, past the Run area the Prestige's Learning scan reads, so
                     // their unknown contents stay unknown.
                     BlockPos keptChest = new BlockPos(area.maxBlockX() + 8, middle.getY(), middle.getZ());
                     BlockPos sweptChest = keptChest.south(2);
@@ -469,9 +469,9 @@ public class PrestigeSweepGameTests {
                         helper.assertTrue(kept.getItem(0).isEmpty(), "Its known diamonds should be taken, found " + kept.getItem(0));
                         helper.assertTrue(kept.getItem(1).is(Items.EMERALD) && kept.getItem(1).getCount() == 3,
                                 "Its unknown emeralds should stay where they are, found " + kept.getItem(1));
-                        helper.assertFalse(WorldEmc.knows(server, emerald), "The sweep should not discover emeralds");
-                        helper.assertFalse(WorldEmc.knows(server, emeraldBlock), "The sweep should not discover emerald blocks");
-                        helper.assertFalse(WorldEmc.knowsFluid(server, Fluids.LAVA), "The sweep should not discover lava");
+                        helper.assertFalse(WorldEmc.knows(server, emerald), "The sweep should not learn emeralds");
+                        helper.assertFalse(WorldEmc.knows(server, emeraldBlock), "The sweep should not learn emerald blocks");
+                        helper.assertFalse(WorldEmc.knowsFluid(server, Fluids.LAVA), "The sweep should not learn lava");
                         // ProjectE's default value for a diamond: 8192; the kept chest itself is not credited.
                         assertCredited(helper, before, diamondBlockEmc(helper) + chestEmc + 3 * 8192L);
                     } finally {

@@ -49,7 +49,7 @@ import net.neoforged.neoforge.items.IItemHandler;
  *
  * <p>Only what the world's Knowledge already holds is swept ({@link EmcCredit#learnedOnly}): anything a player held is
  * known (pickup, the inventory scan), so an unknown block, item, fluid or entity was never the players' and is left
- * exactly where it is, uncredited. The sweep therefore never discovers anything. Server thread only.
+ * exactly where it is, uncredited. The sweep therefore never learns anything. Server thread only.
  */
 public final class PrestigeSweep {
     /** No neighbour updates (no cascades, no popping attached blocks) and no drops. */

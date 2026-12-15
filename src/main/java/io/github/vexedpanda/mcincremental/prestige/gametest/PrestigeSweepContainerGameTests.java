@@ -338,7 +338,7 @@ public class PrestigeSweepContainerGameTests {
                     WorldEmc.forget(server, emerald);
                     RunArea area = startRun(helper);
                     ServerLevel level = level(helper);
-                    // In the sweep margin, past the Run area the Prestige's Discovery scan reads, so the emeralds stay
+                    // In the sweep margin, past the Run area the Prestige's Learning scan reads, so the emeralds stay
                     // unknown.
                     BlockPos middle = surface(helper, area);
                     BlockPos pos = new BlockPos(area.maxBlockX() + 8, middle.getY(), middle.getZ());
@@ -353,7 +353,7 @@ public class PrestigeSweepContainerGameTests {
                         helper.assertTrue(level.getBlockState(pos).is(Blocks.CHEST),
                                 "The chest holding the unknown emeralds should be kept, found " + level.getBlockState(pos));
                         assertHoldsOnly(helper, container(level, pos).getItem(0), emerald.copyWithCount(5));
-                        helper.assertFalse(WorldEmc.knows(server, emerald), "The sweep should not discover emeralds");
+                        helper.assertFalse(WorldEmc.knows(server, emerald), "The sweep should not learn emeralds");
                     } finally {
                         clear(level, pos);
                     }
@@ -423,7 +423,7 @@ public class PrestigeSweepContainerGameTests {
     /**
      * A filled shulker box (known diamonds and an unknown emerald, which the sweep would take or leave) in each place a
      * player holds things through a Prestige: a main inventory slot, the offhand and the ender chest. Each must come back
-     * identical, contents and all, with nothing credited and the emerald still undiscovered.
+     * identical, contents and all, with nothing credited and the emerald still unlearned.
      */
     record HeldShulkers(int slot, ItemStack inventory, ItemStack offhand, ItemStack enderChest) {
         static HeldShulkers give(GameTestHelper helper, ServerPlayer player) {
@@ -446,7 +446,7 @@ public class PrestigeSweepContainerGameTests {
             assertSame(helper, "offhand", offhand, player.getInventory().offhand.get(0));
             assertSame(helper, "ender chest", enderChest, player.getEnderChestInventory().getItem(4));
             helper.assertFalse(WorldEmc.knows(helper.getLevel().getServer(), new ItemStack(Items.EMERALD)),
-                    "The emeralds inside the shulker boxes should not be discovered");
+                    "The emeralds inside the shulker boxes should not be learned");
         }
 
         private static void assertSame(GameTestHelper helper, String where, ItemStack expected, ItemStack found) {

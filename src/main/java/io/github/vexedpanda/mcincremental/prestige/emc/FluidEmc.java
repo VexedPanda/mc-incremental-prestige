@@ -95,7 +95,7 @@ public final class FluidEmc {
 
     /**
      * Whether {@code fluid} (flowing fluids count as their source) is a free fluid: one a datapack lists explicitly at 0,
-     * like water in the Pack. A free fluid is worth nothing, so the EMC intake refuses it and it is never discovered,
+     * like water in the Pack. A free fluid is worth nothing, so the EMC intake refuses it and it is never learned,
      * but the EMC barrel hands it out without limit, needing no Knowledge and debiting no EMC. An unlisted fluid with no
      * value is not free: it is just valueless.
      */

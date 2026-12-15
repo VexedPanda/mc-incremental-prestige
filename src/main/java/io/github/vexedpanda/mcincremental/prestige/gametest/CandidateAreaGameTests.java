@@ -188,7 +188,7 @@ public class CandidateAreaGameTests {
     }
 
     @GameTest(template = GameTests.EMPTY_TEMPLATE, batch = "candidates_preview_blocks", timeoutTicks = 400)
-    public static void aCandidatePreviewMarksItsUndiscoveredBlocks(GameTestHelper helper) {
+    public static void aCandidatePreviewMarksItsUnlearnedBlocks(GameTestHelper helper) {
         GameTests.rebuildEmcMap(helper);
         MinecraftServer server = helper.getLevel().getServer();
         helper.startSequence()
@@ -214,8 +214,8 @@ public class CandidateAreaGameTests {
                     level.setBlock(obsidianAt, Blocks.OBSIDIAN.defaultBlockState(), 2);
                     try {
                         messages.clear();
-                        // Only dirt known: no pickaxe, so no ore is new. Candidate 1 offers undiscovered blocks, so
-                        // the bias keeps it; others may be replaced by areas with something undiscovered.
+                        // Only dirt known: no pickaxe, so no ore is new. Candidate 1 offers unlearned blocks, so
+                        // the bias keeps it; others may be replaced by areas with something unlearned.
                         GameTests.withKnowledge(server, List.of(new ItemStack(Items.DIRT)), () -> reRoll(helper, seed));
 
                         List<CandidateArea> offered = CandidateAreas.offered(server);
@@ -230,12 +230,12 @@ public class CandidateAreaGameTests {
                         helper.assertTrue(blocks.containsAll(List.of(clay, obsidian, dirt, bedrock)),
                                 "Candidate 1 should hold clay, obsidian, dirt and bedrock, got " + blocks);
                         helper.assertTrue(newBlocks.containsAll(List.of(clay, obsidian)),
-                                "Clay and obsidian should be undiscovered in candidate 1, got " + newBlocks);
-                        helper.assertFalse(newBlocks.contains(dirt), "Known dirt isn't undiscovered, got " + newBlocks);
+                                "Clay and obsidian should be unlearned in candidate 1, got " + newBlocks);
+                        helper.assertFalse(newBlocks.contains(dirt), "Known dirt isn't unlearned, got " + newBlocks);
                         helper.assertFalse(newBlocks.contains(bedrock),
-                                "Bedrock has no EMC, so it isn't undiscovered, got " + newBlocks);
+                                "Bedrock has no EMC, so it isn't unlearned, got " + newBlocks);
                         helper.assertTrue(offered.get(0).preview().offersSomethingNew(),
-                                "Undiscovered blocks count as something new for the bias");
+                                "Unlearned blocks count as something new for the bias");
                         for (int i = 1; i < offered.size(); i++) {
                             helper.assertFalse(offered.get(i).preview().blocks().contains(clay),
                                     "Candidate " + (i + 1) + " has no clay, got " + offered.get(i).preview().blocks());
@@ -243,7 +243,7 @@ public class CandidateAreaGameTests {
                         Component line = candidateLine(messages, 1);
                         String clayName = new ItemStack(Items.CLAY).getHoverName().getString();
                         helper.assertTrue(line != null && lineArgument(line, 4).contains(clayName),
-                                "Candidate 1's chat line should list " + clayName + " as undiscovered, got " + line);
+                                "Candidate 1's chat line should list " + clayName + " as unlearned, got " + line);
                     } finally {
                         level.setBlock(clayAt, clayWas, 2);
                         level.setBlock(obsidianAt, obsidianWas, 2);
