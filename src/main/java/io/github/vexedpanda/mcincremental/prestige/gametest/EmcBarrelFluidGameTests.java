@@ -143,7 +143,7 @@ public class EmcBarrelFluidGameTests {
 
     /**
      * Water is listed at 0, a free fluid: the barrel takes it without Knowledge (the EMC intake refuses water, so it can
-     * never be discovered) and hands out as much as asked, debiting nothing, even with the world balance at 0.
+     * never be learned) and hands out as much as asked, debiting nothing, even with the world balance at 0.
      */
     @GameTest(template = GameTests.EMPTY_TEMPLATE, batch = "emc_barrel_fluid_free")
     public static void freeWaterIsHandedOutWithoutKnowledgeOrEmc(GameTestHelper helper) {

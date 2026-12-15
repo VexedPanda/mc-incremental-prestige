@@ -39,7 +39,7 @@ import net.neoforged.neoforge.network.PacketDistributor;
 
 /**
  * The Candidate selection screen (#78): one row of cards per Run dimension, each card one Candidate area with its biome,
- * undiscovered natural blocks, GT ore veins (ores new to the world marked, #79) and structures. Clicking a card sends {@link ChooseCandidatePayload}, and the Cancel button {@link
+ * unlearned natural blocks, GT ore veins (ores new to the world marked, #79) and structures. Clicking a card sends {@link ChooseCandidatePayload}, and the Cancel button {@link
  * CancelPrestigePayload}. Run dimensions whose gate is closed are greyed-out rows listing their gate's items, each
  * marked ✔ or ✘. The server decides whether it counts and closes every screen once a choice is made or the
  * Prestige is cancelled. While the candidate search runs, a progress bar shows the share of its budget used, each
@@ -247,7 +247,7 @@ public class CandidateScreen extends Screen {
         lines.add(Component.translatable(KEY + "candidate", number, biomeName(preview)).withStyle(ChatFormatting.BOLD));
         // Right under the title, so a card cut short (it ends in "...", the tooltip has the rest) still shows it.
         if (!preview.newBlocks().isEmpty()) {
-            lines.add(Component.translatable(KEY + "undiscovered", CandidateAreas.blockNames(preview.newBlocks()))
+            lines.add(Component.translatable(KEY + "unlearned", CandidateAreas.blockNames(preview.newBlocks()))
                     .withStyle(ChatFormatting.GREEN));
         }
         lines.add(Component.translatable(KEY + "veins").withStyle(ChatFormatting.GOLD));

@@ -8,7 +8,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import io.github.vexedpanda.mcincremental.prestige.McIncrementalPrestige;
-import io.github.vexedpanda.mcincremental.prestige.discovery.Discovery;
+import io.github.vexedpanda.mcincremental.prestige.learning.Learning;
 import io.github.vexedpanda.mcincremental.prestige.emc.WorldEmc;
 import io.github.vexedpanda.mcincremental.prestige.run.RunArea;
 import moze_intel.projecte.api.proxy.IEMCProxy;
@@ -39,15 +39,15 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
- * Discovery (pack ADR-0009, mod {@code docs/discovery.md}), checked through the world's Knowledge: perform the action,
+ * Learning (pack ADR-0009, mod {@code docs/learning.md}), checked through the world's Knowledge: perform the action,
  * then the world knows the resource. Knowledge persists in the test world, so each test forgets its resources first,
  * and each uses resources no other test learns (never nautilus shell or emerald, which other tests need unknown).
  */
 @GameTestHolder(McIncrementalPrestige.MODID)
 @PrefixGameTestTemplate(false)
-public class DiscoveryGameTests {
-    @GameTest(template = GameTests.EMPTY_TEMPLATE, batch = "discovery_pickup", timeoutTicks = 400)
-    public static void pickingUpAnItemDiscoversIt(GameTestHelper helper) {
+public class LearningGameTests {
+    @GameTest(template = GameTests.EMPTY_TEMPLATE, batch = "learning_pickup", timeoutTicks = 400)
+    public static void pickingUpAnItemLearnsIt(GameTestHelper helper) {
         MinecraftServer server = helper.getLevel().getServer();
         GameTests.rebuildEmcMap(helper);
         helper.startSequence()
@@ -59,7 +59,7 @@ public class DiscoveryGameTests {
                     try {
                         pickUp(helper, player, new ItemStack(Items.FEATHER, 3));
                         helper.assertTrue(player.getInventory().countItem(Items.FEATHER) == 3, "The player should hold the feathers");
-                        helper.assertTrue(WorldEmc.knows(server, feather), "Picking up feathers should discover them");
+                        helper.assertTrue(WorldEmc.knows(server, feather), "Picking up feathers should learn them");
                     } finally {
                         player.discard();
                     }
@@ -67,8 +67,8 @@ public class DiscoveryGameTests {
                 .thenSucceed();
     }
 
-    @GameTest(template = GameTests.EMPTY_TEMPLATE, batch = "discovery_craft", timeoutTicks = 400)
-    public static void craftingAnItemDiscoversIt(GameTestHelper helper) {
+    @GameTest(template = GameTests.EMPTY_TEMPLATE, batch = "learning_craft", timeoutTicks = 400)
+    public static void craftingAnItemLearnsIt(GameTestHelper helper) {
         MinecraftServer server = helper.getLevel().getServer();
         GameTests.rebuildEmcMap(helper);
         helper.startSequence()
@@ -85,7 +85,7 @@ public class DiscoveryGameTests {
                                 "Precondition: a birch log in the grid offers birch planks");
                         menu.quickMoveStack(player, InventoryMenu.RESULT_SLOT);
                         helper.assertTrue(player.getInventory().countItem(Items.BIRCH_PLANKS) == 4, "The player should hold 4 planks");
-                        helper.assertTrue(WorldEmc.knows(server, planks), "Crafting birch planks should discover them");
+                        helper.assertTrue(WorldEmc.knows(server, planks), "Crafting birch planks should learn them");
                     } finally {
                         player.discard();
                     }
@@ -93,8 +93,8 @@ public class DiscoveryGameTests {
                 .thenSucceed();
     }
 
-    @GameTest(template = GameTests.EMPTY_TEMPLATE, batch = "discovery_announce", timeoutTicks = 400)
-    public static void aNewDiscoveryIsAnnouncedOnceAndWorthlessItemsAreNeverDiscovered(GameTestHelper helper) {
+    @GameTest(template = GameTests.EMPTY_TEMPLATE, batch = "learning_announce", timeoutTicks = 400)
+    public static void learningIsAnnouncedOnceAndWorthlessItemsAreNeverLearned(GameTestHelper helper) {
         MinecraftServer server = helper.getLevel().getServer();
         GameTests.rebuildEmcMap(helper);
         helper.startSequence()
@@ -113,7 +113,7 @@ public class DiscoveryGameTests {
                         List<String> announced = announced(messages);
                         helper.assertTrue(announced.equals(List.of(new ItemStack(Items.GLOWSTONE_DUST).getHoverName().getString())),
                                 "Only glowstone dust should be announced, once; announced " + announced);
-                        helper.assertFalse(WorldEmc.knows(server, bedrock), "Bedrock has no EMC, so it is never discovered");
+                        helper.assertFalse(WorldEmc.knows(server, bedrock), "Bedrock has no EMC, so it is never learned");
                     } finally {
                         player.discard();
                     }
@@ -121,8 +121,8 @@ public class DiscoveryGameTests {
                 .thenSucceed();
     }
 
-    @GameTest(template = GameTests.EMPTY_TEMPLATE, batch = "discovery_sweep", timeoutTicks = 400)
-    public static void thePrestigeSweepLeavesUnknownThingsAloneAndDiscoversNothing(GameTestHelper helper) {
+    @GameTest(template = GameTests.EMPTY_TEMPLATE, batch = "learning_sweep", timeoutTicks = 400)
+    public static void thePrestigeSweepLeavesUnknownThingsAloneAndLearnsNothing(GameTestHelper helper) {
         MinecraftServer server = helper.getLevel().getServer();
         GameTests.rebuildEmcMap(helper);
         helper.startSequence()
@@ -138,7 +138,7 @@ public class DiscoveryGameTests {
                     ServerLevel level = level(helper);
                     RunArea area = startRun(helper);
                     BlockPos origin = surface(helper, area);
-                    // Chest contents in the sweep margin (past the Run area the Prestige's Discovery scan reads), a
+                    // Chest contents in the sweep margin (past the Run area the Prestige's Learning scan reads), a
                     // placed block, a placed fluid source and a dropped item, none of them known.
                     BlockPos margin = new BlockPos(area.maxBlockX() + 8, origin.getY(), origin.getZ());
                     BlockPos obsidian = origin.east(2), lava = origin.east(4);
@@ -149,7 +149,7 @@ public class DiscoveryGameTests {
                     ItemEntity flint = new ItemEntity(level, origin.getX() + 0.5, origin.getY(), origin.getZ() - 1.5,
                             new ItemStack(Items.FLINT, 3));
                     helper.assertTrue(level.addFreshEntity(flint), "The flint should spawn");
-                    // Control: a chest in the Run area is read by the Prestige's Discovery scan, so its contents are
+                    // Control: a chest in the Run area is read by the Prestige's Learning scan, so its contents are
                     // known by the time the sweep takes them.
                     level.setBlockAndUpdate(origin, Blocks.CHEST.defaultBlockState());
                     ((Container) level.getBlockEntity(origin)).setItem(0, scanned.copyWithCount(2));
@@ -157,15 +157,15 @@ public class DiscoveryGameTests {
                         PrestigeGameTests.runPrestigeAndChoose(helper);
 
                         for (ItemStack stack : unknown) {
-                            helper.assertFalse(WorldEmc.knows(server, stack), "The sweep should not discover " + stack);
+                            helper.assertFalse(WorldEmc.knows(server, stack), "The sweep should not learn " + stack);
                         }
-                        helper.assertFalse(WorldEmc.knowsFluid(server, Fluids.LAVA), "The sweep should not discover lava");
+                        helper.assertFalse(WorldEmc.knowsFluid(server, Fluids.LAVA), "The sweep should not learn lava");
                         helper.assertTrue(((Container) level.getBlockEntity(margin)).getItem(0).is(Items.BLAZE_ROD),
                                 "The unknown blaze rods should stay in their chest");
                         helper.assertTrue(level.getBlockState(obsidian).is(Blocks.OBSIDIAN), "The unknown obsidian should stay");
                         helper.assertTrue(level.getFluidState(lava).isSource(), "The unknown lava should stay");
                         helper.assertFalse(flint.isRemoved(), "The unknown flint should stay");
-                        helper.assertTrue(WorldEmc.knows(server, scanned), "The Prestige's scan should discover the Run area chest's contents");
+                        helper.assertTrue(WorldEmc.knows(server, scanned), "The Prestige's scan should learn the Run area chest's contents");
                         helper.assertTrue(level.getBlockState(origin).isAir(), "The Run area chest of now known items should be swept");
                     } finally {
                         flint.discard();
@@ -178,8 +178,8 @@ public class DiscoveryGameTests {
                 .thenSucceed();
     }
 
-    @GameTest(template = GameTests.EMPTY_TEMPLATE, batch = "discovery_scan_chest", timeoutTicks = 400)
-    public static void theScanDiscoversChestContentsInTheRunAreaOnly(GameTestHelper helper) {
+    @GameTest(template = GameTests.EMPTY_TEMPLATE, batch = "learning_scan_chest", timeoutTicks = 400)
+    public static void theScanLearnsChestContentsInTheRunAreaOnly(GameTestHelper helper) {
         MinecraftServer server = helper.getLevel().getServer();
         GameTests.rebuildEmcMap(helper);
         helper.startSequence()
@@ -199,17 +199,21 @@ public class DiscoveryGameTests {
                     ((Container) level.getBlockEntity(chest)).setItem(5, inside.copyWithCount(7));
                     ((Container) level.getBlockEntity(far)).setItem(5, outside.copyWithCount(7));
 
-                    Discovery.scan(server);
+                    Learning.scan(server);
 
-                    helper.assertTrue(WorldEmc.knows(server, inside), "The scan should discover gunpowder in a Run area chest");
+                    helper.assertTrue(WorldEmc.knows(server, inside), "The scan should learn gunpowder in a Run area chest");
                     helper.assertFalse(WorldEmc.knows(server, outside), "The scan must not look outside the Run area");
-                    level.setBlockAndUpdate(far, Blocks.AIR.defaultBlockState());
+                    // Remove both chests, so a later test's Prestige doesn't sweep the Run area one.
+                    for (BlockPos pos : List.of(chest, far)) {
+                        ((Container) level.getBlockEntity(pos)).clearContent();
+                        level.setBlockAndUpdate(pos, Blocks.AIR.defaultBlockState());
+                    }
                 }))
                 .thenSucceed();
     }
 
-    @GameTest(template = GameTests.EMPTY_TEMPLATE, batch = "discovery_scan_tank", timeoutTicks = 400)
-    public static void theScanDiscoversTankFluidsButNeverWater(GameTestHelper helper) {
+    @GameTest(template = GameTests.EMPTY_TEMPLATE, batch = "learning_scan_tank", timeoutTicks = 400)
+    public static void theScanLearnsTankFluidsButNeverWater(GameTestHelper helper) {
         MinecraftServer server = helper.getLevel().getServer();
         GameTests.rebuildEmcMap(helper);
         helper.startSequence()
@@ -224,27 +228,27 @@ public class DiscoveryGameTests {
                     fillDrum(helper, level, lava, new FluidStack(Fluids.LAVA, 4000));
                     fillDrum(helper, level, water, new FluidStack(Fluids.WATER, 4000));
 
-                    Discovery.scan(server);
+                    Learning.scan(server);
 
-                    helper.assertTrue(WorldEmc.knowsFluid(server, Fluids.LAVA), "The scan should discover lava in a Run area drum");
-                    helper.assertFalse(WorldEmc.knowsFluid(server, Fluids.WATER), "Water has no EMC, so it is never discovered");
+                    helper.assertTrue(WorldEmc.knowsFluid(server, Fluids.LAVA), "The scan should learn lava in a Run area drum");
+                    helper.assertFalse(WorldEmc.knowsFluid(server, Fluids.WATER), "Water has no EMC, so it is never learned");
                     helper.assertTrue(WorldEmc.knows(server, new ItemStack(Items.LAVA_BUCKET)),
-                            "Discovering lava should discover the lava bucket");
+                            "Learning lava should learn the lava bucket");
                     helper.assertFalse(WorldEmc.knows(server, new ItemStack(Items.WATER_BUCKET)),
-                            "Water is never discovered, so neither is its bucket through it");
+                            "Water is never learned, so neither is its bucket through it");
                 }))
                 .thenSucceed();
     }
 
-    @GameTest(template = GameTests.EMPTY_TEMPLATE, batch = "discovery_bucket", timeoutTicks = 400)
-    public static void aBucketAndItsFluidAreDiscoveredTogether(GameTestHelper helper) {
+    @GameTest(template = GameTests.EMPTY_TEMPLATE, batch = "learning_bucket", timeoutTicks = 400)
+    public static void aBucketAndItsFluidAreLearnedTogether(GameTestHelper helper) {
         MinecraftServer server = helper.getLevel().getServer();
         GameTests.rebuildEmcMap(helper);
         ItemStack lavaBucket = new ItemStack(Items.LAVA_BUCKET);
         helper.startSequence()
                 .thenWaitUntil(() -> GameTests.assertEmcMapBuilt(helper))
                 .thenExecute(() -> {
-                    // Holding a bucket discovers its fluid.
+                    // Holding a bucket makes its fluid learned.
                     forgetFluid(helper, Fluids.LAVA);
                     forget(helper, lavaBucket);
                     ServerPlayer player = GameTests.joinedPlayer(helper, "bucketeer");
@@ -253,22 +257,22 @@ public class DiscoveryGameTests {
                     } finally {
                         player.discard();
                     }
-                    helper.assertTrue(WorldEmc.knows(server, lavaBucket), "Picking up a lava bucket should discover it");
-                    helper.assertTrue(WorldEmc.knowsFluid(server, Fluids.LAVA), "Discovering a lava bucket should discover lava");
+                    helper.assertTrue(WorldEmc.knows(server, lavaBucket), "Picking up a lava bucket should learn it");
+                    helper.assertTrue(WorldEmc.knowsFluid(server, Fluids.LAVA), "Learning a lava bucket should learn lava");
 
                     // A world that already knew one before this rule catches up the other.
                     forget(helper, lavaBucket);
-                    helper.assertFalse(Discovery.discoverFluid(server, Fluids.FLOWING_LAVA), "Lava is already known");
-                    helper.assertTrue(WorldEmc.knows(server, lavaBucket), "A known fluid should discover its bucket");
+                    helper.assertFalse(Learning.learnFluid(server, Fluids.FLOWING_LAVA), "Lava is already known");
+                    helper.assertTrue(WorldEmc.knows(server, lavaBucket), "A known fluid should learn its bucket");
                     forgetFluid(helper, Fluids.LAVA);
-                    helper.assertFalse(Discovery.discover(server, lavaBucket), "The lava bucket is already known");
-                    helper.assertTrue(WorldEmc.knowsFluid(server, Fluids.LAVA), "A known bucket should discover its fluid");
+                    helper.assertFalse(Learning.learn(server, lavaBucket), "The lava bucket is already known");
+                    helper.assertTrue(WorldEmc.knowsFluid(server, Fluids.LAVA), "A known bucket should learn its fluid");
                 })
                 .thenSucceed();
     }
 
-    @GameTest(template = GameTests.EMPTY_TEMPLATE, batch = "discovery_scan_held", timeoutTicks = Discovery.SCAN_INTERVAL_TICKS + 200)
-    public static void theEvery30SecondScanDiscoversWhatAPlayerHolds(GameTestHelper helper) {
+    @GameTest(template = GameTests.EMPTY_TEMPLATE, batch = "learning_scan_held", timeoutTicks = Learning.SCAN_INTERVAL_TICKS + 200)
+    public static void theEvery30SecondScanLearnsWhatAPlayerHolds(GameTestHelper helper) {
         MinecraftServer server = helper.getLevel().getServer();
         GameTests.rebuildEmcMap(helper);
         ItemStack leather = new ItemStack(Items.LEATHER);
@@ -278,11 +282,11 @@ public class DiscoveryGameTests {
                 .thenExecute(() -> {
                     forget(helper, leather);
                     player[0] = GameTests.joinedPlayer(helper, "holder");
-                    // However it got there (a command, a container, a trade): no event discovers it.
+                    // However it got there (a command, a container, a trade): no event learns it.
                     player[0].getInventory().add(leather.copyWithCount(4));
-                    helper.assertFalse(WorldEmc.knows(server, leather), "Precondition: holding alone hasn't discovered it yet");
+                    helper.assertFalse(WorldEmc.knows(server, leather), "Precondition: holding alone hasn't learned it yet");
                 })
-                .thenWaitUntil(() -> helper.assertTrue(WorldEmc.knows(server, leather), "The scan should discover held leather"))
+                .thenWaitUntil(() -> helper.assertTrue(WorldEmc.knows(server, leather), "The scan should learn held leather"))
                 .thenExecute(() -> player[0].discard())
                 .thenSucceed();
     }
@@ -318,11 +322,11 @@ public class DiscoveryGameTests {
         helper.assertTrue(tank != null && tank.fill(fluid, FluidAction.EXECUTE) == fluid.getAmount(), "The drum should take " + fluid);
     }
 
-    /** The names in every Discovery announcement, in order. */
+    /** The names in every Learning announcement, in order. */
     private static List<String> announced(List<Component> messages) {
         List<String> names = new ArrayList<>();
         for (Component message : messages) {
-            if (message.getContents() instanceof TranslatableContents t && t.getKey().equals(Discovery.DISCOVERED_KEY)) {
+            if (message.getContents() instanceof TranslatableContents t && t.getKey().equals(Learning.LEARNED_KEY)) {
                 names.add(t.getArgs()[0] instanceof Component c ? c.getString() : String.valueOf(t.getArgs()[0]));
             }
         }

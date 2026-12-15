@@ -10,7 +10,7 @@ import java.util.Set;
 
 import javax.annotation.Nullable;
 
-import io.github.vexedpanda.mcincremental.prestige.discovery.Discovery;
+import io.github.vexedpanda.mcincremental.prestige.learning.Learning;
 import io.github.vexedpanda.mcincremental.prestige.emc.FluidEmc;
 import io.github.vexedpanda.mcincremental.prestige.emc.ItemEmc;
 import io.github.vexedpanda.mcincremental.prestige.emc.WorldEmc;
@@ -28,7 +28,7 @@ import net.minecraft.world.level.material.Fluid;
 /**
  * EMC owed to the world for things a Prestige takes away: whole EMC for items and blocks (ProjectE's value), and fluid
  * amounts, which {@link #creditTo} pays through {@link WorldEmc#addFluidEmc} so fractions of an EMC are kept exactly.
- * Collect everything first, then credit once; crediting also discovers every item and fluid collected (pack ADR-0009).
+ * Collect everything first, then credit once; crediting also learns every item and fluid collected (pack ADR-0009).
  *
  * <p>A credit ({@link #learnedOnly}, the Prestige sweep's) takes only what the world's Knowledge already holds:
  * {@link #addItem} and {@link #addFluid} ignore anything else, and callers use {@link #accepts} and
@@ -47,7 +47,7 @@ public final class EmcCredit {
     private BigInteger emc = BigInteger.ZERO;
     /** mB by source fluid; only fluids with an EMC value. */
     private final Map<Fluid, Long> fluids = new LinkedHashMap<>();
-    /** Each distinct item collected, for Discovery. */
+    /** Each distinct item collected, for Learning. */
     private final Set<ItemInfo> items = new LinkedHashSet<>();
 
     private EmcCredit(MinecraftServer learnedOn) {
@@ -136,7 +136,7 @@ public final class EmcCredit {
      *   <li>Any other stack is credited at its full value ({@link ItemEmc#stackValue}), or left whole if that is 0:
      *       nothing is ever taken for nothing.
      * </ul>
-     * Each item taken is recorded for Discovery on its own, contents included.
+     * Each item taken is recorded for Learning on its own, contents included.
      */
     public ItemStack take(ItemStack stack) {
         return take(stack, BigInteger.ONE, true);
@@ -216,13 +216,13 @@ public final class EmcCredit {
     }
 
     /**
-     * Credits everything collected to the world's balance, and discovers it (a learned-only credit normally holds
-     * nothing new to discover).
+     * Credits everything collected to the world's balance, and learns it (a learned-only credit normally holds
+     * nothing new to learn).
      */
     public void creditTo(MinecraftServer server) {
         WorldEmc.addEmc(server, emc);
         fluids.forEach((fluid, mB) -> WorldEmc.addFluidEmc(server, fluid, mB));
-        Discovery.discoverAll(server, items.stream().map(ItemInfo::createStack).toList(), fluids.keySet());
+        Learning.learnAll(server, items.stream().map(ItemInfo::createStack).toList(), fluids.keySet());
     }
 
     @Override

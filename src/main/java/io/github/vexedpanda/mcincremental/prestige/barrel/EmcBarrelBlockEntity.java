@@ -98,7 +98,7 @@ public class EmcBarrelBlockEntity extends BlockEntity {
     /**
      * Configures the barrel to hand out {@code fluid} (its source), if the world knows it and it has an EMC value
      * ({@link FluidEmc}), or if it is a free fluid ({@link FluidEmc#isFree}, such as water), which needs no Knowledge:
-     * it can't be discovered, since the EMC intake refuses it.
+     * it can't be learned, since the EMC intake refuses it.
      *
      * @return whether the barrel is now configured to it
      */

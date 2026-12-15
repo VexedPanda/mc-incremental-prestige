@@ -14,7 +14,7 @@ import net.minecraft.world.level.block.state.BlockState;
 
 /**
  * Block changes the world makes on its own during a Run, which the Prestige sweep leaves alone: not credited, not
- * removed and not discovered (ADR-0007). Judged by what the position held at Run start and what it holds now, so the
+ * removed and not learned (ADR-0007). Judged by what the position held at Run start and what it holds now, so the
  * same block placed by a player somewhere it couldn't have appeared (grass on air, obsidian on stone) is still swept.
  * The test for an entry: could it happen in an area no player touched? So trees are not here (saplings don't plant
  * themselves), nor crops on farmland.

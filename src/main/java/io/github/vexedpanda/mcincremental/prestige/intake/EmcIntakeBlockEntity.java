@@ -11,7 +11,7 @@ import org.jetbrains.annotations.Nullable;
 
 /**
  * An EMC intake: converts every item and fluid put into it into EMC for the world's balance and Knowledge (ADR-0004,
- * no owner; ADR-0009, what passes through is discovered). It stores nothing and has no settings; the capabilities
+ * no owner; ADR-0009, what passes through is learned). It stores nothing and has no settings; the capabilities
  * registered in {@link EmcIntakes} do all the work against {@link WorldEmc}, so it works with no player online. The
  * block entity exists so that pipes which look for one before asking for a capability still connect.
  */

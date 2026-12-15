@@ -30,15 +30,15 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
- * A Candidate area's undiscovered blocks are only the resources GregTech recipes use: a block counts only when its own
+ * A Candidate area's unlearned blocks are only the resources GregTech recipes use: a block counts only when its own
  * item is a direct input of a GT machine recipe, recycling recipes aside (VexedPanda/Mc-incremental#128). The test
  * places blocks underground in the chunks of the next re-roll's candidates, with only the superflat terrain known.
  */
 @GameTestHolder(McIncrementalPrestige.MODID)
 @PrefixGameTestTemplate(false)
-public class GregTechUndiscoveredBlocksGameTests {
-    @GameTest(template = GameTests.EMPTY_TEMPLATE, batch = "candidates_undiscovered_gt", timeoutTicks = 400)
-    public static void onlyBlocksGtRecipesUseAreUndiscovered(GameTestHelper helper) {
+public class GregTechUnlearnedBlocksGameTests {
+    @GameTest(template = GameTests.EMPTY_TEMPLATE, batch = "candidates_unlearned_gt", timeoutTicks = 400)
+    public static void onlyBlocksGtRecipesUseAreUnlearned(GameTestHelper helper) {
         List<BlockState> used = List.of(Blocks.SUGAR_CANE.defaultBlockState(), Blocks.OAK_LOG.defaultBlockState());
         List<BlockState> unused = new ArrayList<>();
         withBlocksInFirstCandidate(helper, 128, () -> {
@@ -52,23 +52,23 @@ public class GregTechUndiscoveredBlocksGameTests {
             // Tag ingredients: GtRecipeInputsGameTests.
             for (BlockState state : used) {
                 helper.assertTrue(preview.newBlocks().contains(id(state)),
-                        id(state) + " is a GT recipe input, so it should be undiscovered, got " + preview.newBlocks());
+                        id(state) + " is a GT recipe input, so it should be unlearned, got " + preview.newBlocks());
             }
             for (BlockState state : unused) {
                 helper.assertFalse(preview.newBlocks().contains(id(state)),
-                        id(state) + " is no GT recipe input, so it shouldn't be undiscovered, got " + preview.newBlocks());
+                        id(state) + " is no GT recipe input, so it shouldn't be unlearned, got " + preview.newBlocks());
             }
         });
     }
 
-    @GameTest(template = GameTests.EMPTY_TEMPLATE, batch = "candidates_undiscovered_gt_recycling", timeoutTicks = 400)
-    public static void aBlockOnlyGtRecyclingUsesIsNotUndiscovered(GameTestHelper helper) {
+    @GameTest(template = GameTests.EMPTY_TEMPLATE, batch = "candidates_unlearned_gt_recycling", timeoutTicks = 400)
+    public static void aBlockOnlyGtRecyclingUsesIsNotUnlearned(GameTestHelper helper) {
         withBlocksInFirstCandidate(helper, 129, () -> List.of(Blocks.BONE_BLOCK.defaultBlockState()), preview ->
                 helper.assertFalse(preview.newBlocks().contains(id(Blocks.BONE_BLOCK.defaultBlockState())),
-                        "Only GT recycling recipes use bone blocks, so they shouldn't be undiscovered, got " + preview.newBlocks()));
+                        "Only GT recycling recipes use bone blocks, so they shouldn't be unlearned, got " + preview.newBlocks()));
     }
 
-    @GameTest(template = GameTests.EMPTY_TEMPLATE, batch = "candidates_undiscovered_gt_bias", timeoutTicks = 400)
+    @GameTest(template = GameTests.EMPTY_TEMPLATE, batch = "candidates_unlearned_gt_bias", timeoutTicks = 400)
     public static void anAreaWhoseOnlyNewBlocksNoGtRecipeUsesOffersNothingNew(GameTestHelper helper) {
         GameTests.rebuildEmcMap(helper);
         MinecraftServer server = helper.getLevel().getServer();
@@ -108,7 +108,7 @@ public class GregTechUndiscoveredBlocksGameTests {
     /**
      * Places the states {@code placing} gives (once the EMC map is built) underground in the first candidate a re-roll with this seed offers, re-rolls with only the
      * superflat terrain known, checks each state is in that candidate's blocks, has EMC and isn't known (so a block
-     * missing from the undiscovered list is missing for the rule's sake), and hands its preview to {@code check}.
+     * missing from the unlearned list is missing for the rule's sake), and hands its preview to {@code check}.
      */
     private static void withBlocksInFirstCandidate(GameTestHelper helper, long seed, Supplier<List<BlockState>> placing,
             Consumer<CandidatePreview> check) {

@@ -22,7 +22,7 @@ import net.neoforged.neoforge.event.server.ServerStartedEvent;
 
 /**
  * The items GregTech machine recipes take as direct item inputs: what makes a block a resource worth listing as
- * undiscovered (VexedPanda/Mc-incremental#128; the rule is in {@code docs/candidate-areas.md}, "Undiscovered blocks").
+ * unlearned (VexedPanda/Mc-incremental#128; the rule is in {@code docs/candidate-areas.md}, "Unlearned blocks").
  * Keep every GT type inside this package.
  *
  * <p>The set is read when the server starts and again after a datapack reload, so the candidate search's lookups never

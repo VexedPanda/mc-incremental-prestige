@@ -76,7 +76,7 @@ public final class GameTests {
      * Runs {@code body} with the world's Knowledge (items) set to exactly {@code knowledge}, then puts the Knowledge
      * back as it was, whatever happens. Knowledge is shared by every test and persists in the test world, so a test
      * that depends on what the world knows sets it with this. The superflat test world's own terrain (grass blocks
-     * and dirt) is always known too, so it never makes a Candidate area offer an undiscovered block.
+     * and dirt) is always known too, so it never makes a Candidate area offer an unlearned block.
      */
     public static void withKnowledge(MinecraftServer server, Collection<ItemStack> knowledge, Runnable body) {
         Set<ItemInfo> before = WorldEmc.knowledge(server);
@@ -93,7 +93,7 @@ public final class GameTests {
 
     /**
      * Sets the world's Knowledge to exactly {@code knowledge} (the test world's terrain not added, unlike {@link
-     * #withKnowledge}, so its dirt and grass blocks are undiscovered and every Candidate area offers something new) for
+     * #withKnowledge}, so its dirt and grass blocks are unlearned and every Candidate area offers something new) for
      * a test spanning several ticks. @return what puts the Knowledge back as it was; run it whatever happens
      */
     public static Runnable replaceKnowledge(MinecraftServer server, Collection<ItemStack> knowledge) {

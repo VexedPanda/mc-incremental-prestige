@@ -169,7 +169,7 @@ public final class CandidateSearch {
 
     /**
      * Brings the parked search of the current Run back to the foreground, if there is one (a job, or parked candidates
-     * saved before a restart), with its candidates' new-ore and undiscovered-block marks read again from the Knowledge
+     * saved before a restart), with its candidates' new-ore and unlearned-block marks read again from the Knowledge
      * as it stands now, and any dimension whose gate opened since added. It goes on where it stopped, within what is
      * left of the budget.
      *
@@ -568,7 +568,7 @@ public final class CandidateSearch {
      * rules, then, biased towards something new (#79), every candidate offering nothing new after the first is
      * replaced by a freshly picked area, until at most one offers nothing new or {@link CandidateAreas#MAX_EXTRA_AREAS}
      * more areas have been tried. The rule is waived when no ore of the dimension is new anywhere ({@link
-     * NewOres#anyLeft}) and none of the first areas has an undiscovered block. Biased towards a Nether fortress
+     * NewOres#anyLeft}) and none of the first areas has an unlearned block. Biased towards a Nether fortress
      * (ADR-0008, the End's gate needs Blaze Powder): while the world's Knowledge lacks Blaze Powder, one Nether
      * candidate without a fortress (one offering nothing new if there is one, else the last) is replaced, within the
      * same extra areas, by an area placed on a located fortress start ({@link RunAreaSearch#nearStructure}), until a
@@ -625,7 +625,7 @@ public final class CandidateSearch {
             done = Arrays.stream(slots).allMatch(c -> c != null);
         }
 
-        /** Reads the new-ore and undiscovered-block marks of every filled slot again from the Knowledge as it is now. */
+        /** Reads the new-ore and unlearned-block marks of every filled slot again from the Knowledge as it is now. */
         void remark(MinecraftServer server) {
             newOres = NewOres.of(RunAreas.level(server, dimension));
             refreshFortress(server);
@@ -635,7 +635,7 @@ public final class CandidateSearch {
         }
 
         /**
-         * Reads the fortress bias again from the Knowledge as it is now (Blaze Powder discovered or forgotten since),
+         * Reads the fortress bias again from the Knowledge as it is now (Blaze Powder learned or forgotten since),
          * unless it was given up. Cheap: one Knowledge lookup.
          */
         void refreshFortress(MinecraftServer server) {

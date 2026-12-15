@@ -49,13 +49,13 @@ public final class CandidateAreas {
     public static final String DIMENSION_KEY = McIncrementalPrestige.MODID + ".candidates.dimension";
     /** Chat text for one GT ore vein: its vein type's name and the materials found. */
     public static final String VEIN_KEY = McIncrementalPrestige.MODID + ".candidates.vein";
-    /** Chat text marking an ore material new: the world can harvest it and hasn't discovered it. */
+    /** Chat text marking an ore material new: the world can harvest it and hasn't learned it. */
     public static final String NEW_KEY = McIncrementalPrestige.MODID + ".candidates.new";
     /** Chat text for an empty part of a preview. */
     public static final String NONE_KEY = McIncrementalPrestige.MODID + ".candidates.none";
     /**
      * Chat line for one candidate: its number, the biome at its middle, its GT ore veins, its structures and its
-     * undiscovered blocks.
+     * unlearned blocks.
      */
     public static final String LINE_KEY = McIncrementalPrestige.MODID + ".candidates.line";
     /** Chat line for a Run dimension whose gate is closed: its name and the items its gate needs. */
@@ -152,7 +152,7 @@ public final class CandidateAreas {
 
     /**
      * Offers the candidates a cancel parked, if they were offered in the current Run, with their new-ore and
-     * undiscovered-block marks read again from the world's Knowledge as it stands now, and searches on for any slot
+     * unlearned-block marks read again from the world's Knowledge as it stands now, and searches on for any slot
      * still unfilled and any dimension whose gate opened since ({@link CandidateSearch#resumeParked}); otherwise
      * starts a fresh search ({@link #offerFresh}).
      */
@@ -229,7 +229,7 @@ public final class CandidateAreas {
                 if (slot.isEmpty()) continue;
                 CandidatePreview preview = slot.get().preview();
                 player.sendSystemMessage(Component.translatable(LINE_KEY, n, biomeName(preview),
-                        veins(preview), structures(preview), undiscovered(preview)));
+                        veins(preview), structures(preview), unlearned(preview)));
             }
         }
         for (ClosedDimension closed : closedDimensions(server)) {
@@ -288,7 +288,7 @@ public final class CandidateAreas {
     }
 
     /** "Clay, Obsidian", in green, or "none". */
-    private static Component undiscovered(CandidatePreview preview) {
+    private static Component unlearned(CandidatePreview preview) {
         if (preview.newBlocks().isEmpty()) return Component.translatable(NONE_KEY);
         return blockNames(preview.newBlocks()).withStyle(ChatFormatting.GREEN);
     }
