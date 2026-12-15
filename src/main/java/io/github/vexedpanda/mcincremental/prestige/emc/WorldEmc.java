@@ -8,6 +8,7 @@ import java.util.Set;
 
 import io.github.vexedpanda.mcincremental.prestige.McIncrementalPrestige;
 import io.github.vexedpanda.mcincremental.prestige.gate.DimensionGates;
+import io.github.vexedpanda.mcincremental.prestige.network.FluidEmcNetwork;
 import moze_intel.projecte.api.ItemInfo;
 import moze_intel.projecte.api.capabilities.IKnowledgeProvider;
 import moze_intel.projecte.api.capabilities.PECapabilities;
@@ -232,8 +233,9 @@ public final class WorldEmc {
 
     // ---- Fluids (#36) ----
     // Knowledge also holds fluids, kept beside the items as source fluid ids. ProjectE has no fluid Knowledge, so these
-    // are not mirrored to players. An mB of fluid is usually worth a fraction of an EMC: the fraction is banked as the
-    // world's fractional EMC (thousandths, 0 to 999) so that fluid in and out is exact.
+    // are not mirrored to players' ProjectE data; clients get them for fluid tooltips (FluidEmcNetwork), resent on every
+    // change. An mB of fluid is usually worth a fraction of an EMC: the fraction is banked as the world's fractional EMC
+    // (thousandths, 0 to 999) so that fluid in and out is exact.
 
     /** Thousandths of an EMC banked beside the whole balance (0 to 999), left over from fluid transfers. */
     public static long fractionalMilliEmc(MinecraftServer server) {
@@ -281,6 +283,7 @@ public final class WorldEmc {
         WorldEmcData data = capture(server);
         if (!data.fluids.add(fluidId(fluid))) return false;
         data.setDirty();
+        FluidEmcNetwork.broadcast(server);
         return true;
     }
 
@@ -289,6 +292,7 @@ public final class WorldEmc {
         WorldEmcData data = capture(server);
         if (!data.fluids.remove(fluidId(fluid))) return false;
         data.setDirty();
+        FluidEmcNetwork.broadcast(server);
         return true;
     }
 

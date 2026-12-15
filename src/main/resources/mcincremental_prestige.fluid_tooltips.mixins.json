@@ -1,0 +1,14 @@
+{
+  "required": false,
+  "minVersion": "0.8",
+  "package": "io.github.vexedpanda.mcincremental.prestige.client.mixin",
+  "plugin": "io.github.vexedpanda.mcincremental.prestige.client.FluidTooltipMixinPlugin",
+  "compatibilityLevel": "JAVA_21",
+  "client": [
+    "FluidEmiStackTooltipMixin",
+    "FluidSlotTooltipMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 0
+  }
+}
