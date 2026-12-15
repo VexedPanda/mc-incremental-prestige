@@ -18,12 +18,14 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Container;
+import net.minecraft.world.item.BucketItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.RandomizableContainerBlockEntity;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.material.Fluid;
+import net.minecraft.world.level.material.Fluids;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.capabilities.BlockCapability;
@@ -40,7 +42,7 @@ import net.neoforged.neoforge.items.IItemHandler;
 /**
  * Discovery (pack ADR-0009, mod {@code docs/discovery.md}): a resource with EMC enters the world's Knowledge as soon as
  * anything in the world produces it or a player holds it, and every player is told. Resources with no EMC (water) are
- * never discovered. Triggered by items entering a player's inventory (pickup, crafting, smelting, trading), the EMC
+ * never discovered. A fluid and its bucket are discovered together, either way round. Triggered by items entering a player's inventory (pickup, crafting, smelting, trading), the EMC
  * intake, and a {@linkplain #scan periodic scan} of the current Run area, which a Prestige also runs just before its
  * sweep. The Prestige sweep itself discovers nothing: it takes only what is already known. Server thread only.
  */
@@ -52,18 +54,44 @@ public final class Discovery {
 
     private Discovery() {}
 
-    /** Discovers an item if it has EMC and the world doesn't know it yet. @return whether it was newly discovered */
+    /**
+     * Discovers an item if it has EMC and the world doesn't know it yet; a known bucket of a fluid also discovers that
+     * fluid (even when the bucket was already known, so worlds that learned it before this rule catch up).
+     * @return whether the item was newly discovered
+     */
     public static boolean discover(MinecraftServer server, ItemStack stack) {
+        boolean discovered = learnItem(server, stack);
+        Fluid fluid = bucketFluid(stack);
+        if (fluid != Fluids.EMPTY && WorldEmc.knows(server, stack)) learnFluid(server, fluid);
+        return discovered;
+    }
+
+    /**
+     * Discovers a fluid (its source) if it has EMC and the world doesn't know it yet; a known fluid also discovers its
+     * bucket (even when the fluid was already known, so worlds that learned it before this rule catch up).
+     * @return whether the fluid was newly discovered
+     */
+    public static boolean discoverFluid(MinecraftServer server, Fluid fluid) {
+        boolean discovered = learnFluid(server, fluid);
+        if (WorldEmc.knowsFluid(server, fluid)) learnItem(server, new ItemStack(FluidEmc.source(fluid).getBucket()));
+        return discovered;
+    }
+
+    private static boolean learnItem(MinecraftServer server, ItemStack stack) {
         if (stack.isEmpty() || !IEMCProxy.INSTANCE.hasValue(stack) || !WorldEmc.learn(server, stack)) return false;
         announce(server, stack.getHoverName());
         return true;
     }
 
-    /** Discovers a fluid (its source) if it has EMC and the world doesn't know it yet. @return whether it was new */
-    public static boolean discoverFluid(MinecraftServer server, Fluid fluid) {
+    private static boolean learnFluid(MinecraftServer server, Fluid fluid) {
         if (!FluidEmc.hasValue(fluid) || !WorldEmc.learnFluid(server, fluid)) return false;
         announce(server, FluidEmc.source(fluid).getFluidType().getDescription());
         return true;
+    }
+
+    /** The fluid a bucket item holds, or {@link Fluids#EMPTY} if {@code stack} isn't a filled bucket. */
+    private static Fluid bucketFluid(ItemStack stack) {
+        return stack.getItem() instanceof BucketItem bucket ? bucket.content : Fluids.EMPTY;
     }
 
     /** Discovers every item and fluid given (an {@code EmcCredit} being credited). */

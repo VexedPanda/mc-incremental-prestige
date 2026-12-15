@@ -6,6 +6,7 @@ Pack `GLOSSARY.md`: **Discovery**; decision: pack ADR-0009; ticket VexedPanda/Mc
 
 - Only resources with EMC: items with a ProjectE value (`IEMCProxy.hasValue`), fluids with a fluid EMC value (`emc.FluidEmc.hasValue`). Water and bedrock are never discovered.
 - Items are discovered as ProjectE learns them (persistent components only); fluids as their source fluid.
+- A fluid and its bucket are discovered together, either way round: a known fluid discovers its bucket (`Fluid.getBucket`), and a known filled bucket (`BucketItem`) discovers its fluid, each only if it has EMC itself. This also runs when the one triggering it was already known, so a world that learned one before this rule catches up the next time it is seen. Each is announced on its own. Other fluid containers (tanks, cells) don't count.
 - Each new discovery is announced in chat to every player (`mcincremental_prestige.discovery.discovered`) and logged. Something already known is not announced again.
 - Dimension gates don't limit Discovery: holding an item is always enough (ADR-0009).
 
@@ -27,4 +28,4 @@ Pack `GLOSSARY.md`: **Discovery**; decision: pack ADR-0009; ticket VexedPanda/Mc
 
 ## Tests
 
-`gametest.DiscoveryGameTests`, through the world's Knowledge: pickup, crafting, the sweep discovering nothing (unknown chest contents, a placed block, a dropped item and a lava source are left; the Prestige's own scan discovers a Run area chest's contents, which are then swept), the scan (a chest in the Run area and not one outside it, a GT steel drum of lava but not one of water, a held item within one scan interval), and a single announcement with nothing worthless discovered. `WorldEmc.forget` lets a test start with a resource unknown.
+`gametest.DiscoveryGameTests`, through the world's Knowledge: pickup, crafting, the sweep discovering nothing (unknown chest contents, a placed block, a dropped item and a lava source are left; the Prestige's own scan discovers a Run area chest's contents, which are then swept), the scan (a chest in the Run area and not one outside it, a GT steel drum of lava but not one of water, a held item within one scan interval), a fluid and its bucket discovered together either way round (including catching up when one was already known; never a water bucket through water), and a single announcement with nothing worthless discovered. `WorldEmc.forget` lets a test start with a resource unknown.
