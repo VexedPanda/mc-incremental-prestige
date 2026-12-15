@@ -216,7 +216,9 @@ public class DiscoveryGameTests {
                 .thenWaitUntil(() -> GameTests.assertEmcMapBuilt(helper))
                 .thenExecute(() -> PrestigeGameTests.withWorldRestored(helper, () -> {
                     forgetFluid(helper, Fluids.LAVA);
+                    forget(helper, new ItemStack(Items.LAVA_BUCKET));
                     WorldEmc.forgetFluid(server, Fluids.WATER);
+                    WorldEmc.forget(server, new ItemStack(Items.WATER_BUCKET));
                     ServerLevel level = level(helper);
                     BlockPos lava = surface(helper, startRun(helper)), water = lava.east(2);
                     fillDrum(helper, level, lava, new FluidStack(Fluids.LAVA, 4000));
@@ -226,7 +228,42 @@ public class DiscoveryGameTests {
 
                     helper.assertTrue(WorldEmc.knowsFluid(server, Fluids.LAVA), "The scan should discover lava in a Run area drum");
                     helper.assertFalse(WorldEmc.knowsFluid(server, Fluids.WATER), "Water has no EMC, so it is never discovered");
+                    helper.assertTrue(WorldEmc.knows(server, new ItemStack(Items.LAVA_BUCKET)),
+                            "Discovering lava should discover the lava bucket");
+                    helper.assertFalse(WorldEmc.knows(server, new ItemStack(Items.WATER_BUCKET)),
+                            "Water is never discovered, so neither is its bucket through it");
                 }))
+                .thenSucceed();
+    }
+
+    @GameTest(template = GameTests.EMPTY_TEMPLATE, batch = "discovery_bucket", timeoutTicks = 400)
+    public static void aBucketAndItsFluidAreDiscoveredTogether(GameTestHelper helper) {
+        MinecraftServer server = helper.getLevel().getServer();
+        GameTests.rebuildEmcMap(helper);
+        ItemStack lavaBucket = new ItemStack(Items.LAVA_BUCKET);
+        helper.startSequence()
+                .thenWaitUntil(() -> GameTests.assertEmcMapBuilt(helper))
+                .thenExecute(() -> {
+                    // Holding a bucket discovers its fluid.
+                    forgetFluid(helper, Fluids.LAVA);
+                    forget(helper, lavaBucket);
+                    ServerPlayer player = GameTests.joinedPlayer(helper, "bucketeer");
+                    try {
+                        pickUp(helper, player, lavaBucket.copy());
+                    } finally {
+                        player.discard();
+                    }
+                    helper.assertTrue(WorldEmc.knows(server, lavaBucket), "Picking up a lava bucket should discover it");
+                    helper.assertTrue(WorldEmc.knowsFluid(server, Fluids.LAVA), "Discovering a lava bucket should discover lava");
+
+                    // A world that already knew one before this rule catches up the other.
+                    forget(helper, lavaBucket);
+                    helper.assertFalse(Discovery.discoverFluid(server, Fluids.FLOWING_LAVA), "Lava is already known");
+                    helper.assertTrue(WorldEmc.knows(server, lavaBucket), "A known fluid should discover its bucket");
+                    forgetFluid(helper, Fluids.LAVA);
+                    helper.assertFalse(Discovery.discover(server, lavaBucket), "The lava bucket is already known");
+                    helper.assertTrue(WorldEmc.knowsFluid(server, Fluids.LAVA), "A known bucket should discover its fluid");
+                })
                 .thenSucceed();
     }
 
