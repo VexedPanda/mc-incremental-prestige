@@ -203,7 +203,11 @@ public class LearningGameTests {
 
                     helper.assertTrue(WorldEmc.knows(server, inside), "The scan should learn gunpowder in a Run area chest");
                     helper.assertFalse(WorldEmc.knows(server, outside), "The scan must not look outside the Run area");
-                    level.setBlockAndUpdate(far, Blocks.AIR.defaultBlockState());
+                    // Remove both chests, so a later test's Prestige doesn't sweep the Run area one.
+                    for (BlockPos pos : List.of(chest, far)) {
+                        ((Container) level.getBlockEntity(pos)).clearContent();
+                        level.setBlockAndUpdate(pos, Blocks.AIR.defaultBlockState());
+                    }
                 }))
                 .thenSucceed();
     }
