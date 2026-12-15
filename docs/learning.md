@@ -43,7 +43,7 @@ Which lines is `emc.FluidEmcTooltip` (pure, tested); `client.FluidEmcTooltips` t
 **Hooks.** Two client-only mixins in `mcincremental_prestige.fluid_tooltips.mixins.json`, not required, each applied only when its mod is installed (`client.FluidTooltipMixinPlugin`, checking FML's loading mod list), with `require = 0` so a changed target only loses the lines:
 
 - EMI (`emi`): `FluidEmiStack.getTooltip()`, lines added to the list handed to `EmiTooltipComponents.appendModName`, so they sit just above the mod name. GregTech adds its fluid lines (state, temperature) at the earlier `EmiPort.getFluidRegistry()` call, so they always come first, whatever the mixin priorities. The amount is EMI's (mB; 0 in the index, so no Stack line).
-- ModularUI (`modularui`, inside GregTech): `FluidSlot.addAdditionalFluidInfo`, the empty hook called after a slot's amount line, so GT tanks, hatches and boilers show the lines. Phantom slots (filters) don't call it, so they show none.
+- ModularUI (`modularui`, inside GregTech): `FluidSlot.addAdditionalFluidInfo`, the empty hook called after a slot's amount line, so GT tanks, hatches and boilers show the lines. Phantom slots (GT's fluid filter settings) don't call it, so they show none. GT's own recipe pages in EMI were not checked separately: fluids shown as EMI stacks get the EMI lines.
 
 Jade is not hooked.
 
@@ -51,4 +51,4 @@ Jade is not hooked.
 
 `gametest.LearningGameTests`, through the world's Knowledge: pickup, crafting, the sweep learning nothing (unknown chest contents, a placed block, a dropped item and a lava source are left; the Prestige's own scan learns a Run area chest's contents, which are then swept), the scan (a chest in the Run area and not one outside it, a GT steel drum of lava but not one of water, a held item within one scan interval), a fluid and its bucket learned together either way round (including catching up when one was already known; never a water bucket through water), and a single announcement with nothing worthless learned. `WorldEmc.forget` lets a test start with a resource unknown.
 
-`gametest.FluidTooltipGameTests`: which tooltip lines a fluid gets under each ProjectE setting, the payload holding the learned fluids and only valued source fluids (and surviving encoding), and learning or forgetting a fluid resending it (`FluidEmcNetwork.lastBroadcast`; GameTest players have no channel). `FluidSlotHookGameTests` checks ModularUI's hook is still there. The tooltips themselves are client-only and not tested.
+`gametest.FluidTooltipGameTests`: which tooltip lines a fluid gets under each ProjectE setting, the payload holding the learned fluids and only valued source fluids (and surviving encoding), a datapack sync resending it, and learning or forgetting a fluid resending it (`FluidEmcNetwork.lastBroadcast`; GameTest players have no channel). `FluidSlotHookGameTests` checks ModularUI's hook is still there. The tooltips themselves are client-only and not tested.

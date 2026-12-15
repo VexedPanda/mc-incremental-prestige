@@ -22,6 +22,8 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.level.material.Fluid;
 import net.minecraft.world.level.material.Fluids;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.OnDatapackSyncEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
@@ -122,6 +124,22 @@ public class FluidTooltipGameTests {
             if (knewLava) WorldEmc.learnFluid(server, Fluids.LAVA);
             else WorldEmc.forgetFluid(server, Fluids.LAVA);
         }
+        helper.succeed();
+    }
+
+    /**
+     * A datapack reload ({@code OnDatapackSyncEvent} for every player) resends fluid Knowledge and values. Posting the
+     * event stands in for a full reload, which takes seconds; ProjectE's own handler then has nothing to rebuild.
+     */
+    @GameTest(template = GameTests.EMPTY_TEMPLATE, batch = "fluid_tooltip_sync")
+    public static void datapackSyncResendsFluidEmc(GameTestHelper helper) {
+        MinecraftServer server = helper.getLevel().getServer();
+        FluidEmcPayload before = FluidEmcNetwork.lastBroadcast();
+        NeoForge.EVENT_BUS.post(new OnDatapackSyncEvent(server.getPlayerList(), null));
+        FluidEmcPayload sent = FluidEmcNetwork.lastBroadcast();
+        helper.assertTrue(sent != null && sent != before, "A datapack sync should resend fluid Knowledge and values");
+        helper.assertValueEqual(sent.values().get(LAVA), 1500L, "lava's EMC per 1000 mB after a datapack sync");
+        helper.assertTrue(sent.learned().equals(WorldEmc.knownFluids(server)), "A datapack sync sends the world's fluid Knowledge");
         helper.succeed();
     }
 
