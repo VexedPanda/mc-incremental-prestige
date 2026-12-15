@@ -53,6 +53,10 @@ Prestige controller and EMC tank for the Mc-incremental modpack.
 [[mixins]]
 config="${mod_id}.mixins.json"
 
+# Client-only fluid EMC tooltips in EMI and ModularUI (GregTech's machine GUIs); each mixin applies only with its mod.
+[[mixins]]
+config="${mod_id}.fluid_tooltips.mixins.json"
+
 # The [[accessTransformers]] block allows you to declare where your AT file is.
 # If this block is omitted, a fallback attempt will be made to load an AT from META-INF/accesstransformer.cfg
 #[[accessTransformers]]
