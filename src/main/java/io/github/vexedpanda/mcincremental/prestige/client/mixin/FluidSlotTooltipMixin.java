@@ -8,11 +8,12 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import brachy.modularui.screen.RichTooltip;
 import brachy.modularui.widgets.slot.FluidSlot;
 import io.github.vexedpanda.mcincremental.prestige.client.FluidEmcTooltips;
+import io.github.vexedpanda.mcincremental.prestige.client.FluidHazardTooltips;
 import net.minecraft.network.chat.Component;
 import net.neoforged.neoforge.fluids.FluidStack;
 
 /**
- * Adds the fluid EMC tooltip lines ({@link FluidEmcTooltips}) to the fluid slots of ModularUI screens, which GregTech's
+ * Adds the fluid hazard and EMC tooltip lines ({@link FluidHazardTooltips}, {@link FluidEmcTooltips}) to the fluid slots of ModularUI screens, which GregTech's
  * machine GUIs are (tanks, hatches, boilers, drums). ModularUI calls {@code FluidSlot.addAdditionalFluidInfo}, an empty
  * hook, after the slot's amount line when the slot holds a fluid; the amount is the slot's, in mB. Phantom slots
  * (filters) don't call it, so they get no lines.
@@ -26,6 +27,7 @@ public abstract class FluidSlotTooltipMixin {
             at = @At("HEAD"), require = 0)
     private void mcincremental_prestige$addFluidEmc(RichTooltip tooltip, FluidStack fluid, CallbackInfo ci) {
         if (fluid == null || fluid.isEmpty()) return;
+        for (Component line : FluidHazardTooltips.lines(fluid.getFluid())) tooltip.addLine(line);
         for (Component line : FluidEmcTooltips.lines(fluid.getFluid(), fluid.getAmount())) tooltip.addLine(line);
     }
 }
