@@ -14,8 +14,8 @@ import net.minecraft.world.item.ItemStack;
 
 /**
  * The GregTech Terminal's auto-build pays from the world's EMC balance: sneak-using a Terminal on an unformed
- * multiblock controller (survival) places the missing structure blocks, each taken from the player's inventory, then
- * from a linked AE2 network, as GregTech does; a block found in neither is bought from the balance at its EMC price,
+ * multiblock controller (survival) places the missing structure blocks, each taken from the player's inventory as
+ * GregTech does; a block the player lacks is bought from the balance at its EMC price,
  * if it is learned and the balance can pay, and placed. A block that isn't placed (the player may not build there) is
  * refunded rather than handed over. The player is told what the balance paid for, beside GregTech's own lists of
  * placed and missing blocks. Hooked into GregTech's {@code AutobuildHelper.autobuild} by {@code AutobuildHelperMixin}.

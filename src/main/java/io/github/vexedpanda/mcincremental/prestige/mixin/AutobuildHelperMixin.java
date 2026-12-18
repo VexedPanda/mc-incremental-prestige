@@ -25,11 +25,10 @@ import net.minecraft.world.level.block.state.BlockState;
 
 /**
  * The GregTech Terminal's auto-build pays for blocks the player lacks from the world's EMC balance ({@link
- * TerminalEmc}). In {@code AutobuildHelper.autobuild}, each structure position to fill takes one block from what was
- * fetched from the inventory ({@code whatWeHave.merge(item, -1, sum)}), then from AE2 ({@code whatWeHaveAE.merge}, the
- * method's third {@code Map.merge} call); a negative count means none is left and the position is skipped. Where AE2
- * has none either, the block is taken from the inventory's other slots, else bought from the balance, and the count
- * reported as 0 so GregTech places it. If {@code placeAsPlayer} then fails, a bought block is refunded and its stack
+ * TerminalEmc}). In {@code AutobuildHelper.autobuild}, each structure position to fill takes one block from what
+ * GregTech fetched; its last such check is the method's third {@code Map.merge} call, where a negative count means
+ * none is left and the position is skipped. There, the block is instead taken from the inventory's other slots, else
+ * bought from the balance, and the count reported as 0 so GregTech places it. If {@code placeAsPlayer} then fails, a bought block is refunded and its stack
  * emptied, so GregTech's give-back ({@code placeItemBackInInventory}) hands over nothing. The bought blocks are listed
  * just before GregTech's list of placed blocks (the method's second {@code printBlockList} call).
  *
@@ -41,10 +40,10 @@ public abstract class AutobuildHelperMixin {
 
     @WrapOperation(method = AUTOBUILD, at = @At(value = "INVOKE", ordinal = 2,
             target = "Ljava/util/Map;merge(Ljava/lang/Object;Ljava/lang/Object;Ljava/util/function/BiFunction;)Ljava/lang/Object;"))
-    private static Object mcincremental_prestige$payFromEmc(Map<Object, Object> fromAe, Object item, Object minusOne,
+    private static Object mcincremental_prestige$payFromEmc(Map<Object, Object> fetched, Object item, Object minusOne,
             BiFunction<Object, Object, Object> sum, Operation<Object> original, @Local(argsOnly = true) ServerPlayer player,
             @Share("emcPaid") LocalRef<BigInteger> emcPaid) {
-        Object left = original.call(fromAe, item, minusOne, sum);
+        Object left = original.call(fetched, item, minusOne, sum);
         if (!(left instanceof Integer count) || count >= 0 || !(item instanceof Item block)) return left;
         if (TerminalEmc.takeFromInventory(player, block)) return 0;
         BigInteger paid = TerminalEmc.pay(player, block);
